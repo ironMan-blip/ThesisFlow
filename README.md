@@ -72,7 +72,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 
 ![ThesisFlow class diagram](docs/470_class_diagram_group7.svg)
 
-Group 7's combined class diagram, made in draw.io: Member 1's part (F1–F5: semester, archive, originality check, guidelines chat, health score) and Member 3's part (auth & accounts, F11–F15). Edit `docs/470_class_diagram_group7.drawio` in draw.io, then export the `.svg` and `.png`. The other members' parts will be added to this same file.
+Group 7's combined class diagram, made in draw.io: Member 1's part (F1–F5: semester, archive, originality check, guidelines chat, health score) and Member 3's part (auth & accounts, F11–F15). The F6–F10 diagram (made in Lucid) sits below it in the same `.svg`. Edit `docs/470_class_diagram_group7.drawio` in draw.io, then export the `.svg` and `.png`; re-exporting the `.svg` drops the F6–F10 part, so paste it back in after. The `.png` and `.drawio` hold only the draw.io parts. The other members' parts will be added to this same file.
 
 ## Architecture
 
