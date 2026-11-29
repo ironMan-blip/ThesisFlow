@@ -13,7 +13,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.models.user import DELETION_DELAY, REVIEW_WINDOW, Role, User
-from app.services import group_service, progress_service, proposal_service, thesis_service
+from app.services import expense_service, group_service, progress_service, proposal_service, thesis_service
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +114,10 @@ def _check_deletable(db: Session, user: User) -> None:
 def pending_counts(db: Session, user: User) -> dict[str, int]:
     # Badge counts keyed by tool: the coordinator decides account requests, faculty answer supervision and title requests.
     if user.role == Role.faculty:
-        return {"theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user)}
+        counts = {"theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user)}
+        if waiting := expense_service.count_pending(db, user):  # expenses waiting for the supervisor's decision
+            counts["expenses"] = waiting
+        return counts
     if user.role == Role.student:
         n = group_service.count_invitations(db, user)
         return {"thesis": n} if n else {}
