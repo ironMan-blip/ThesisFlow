@@ -56,6 +56,11 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Group members and coordinator can view and download versions.
 - Uploads on one thesis are locked so version numbers never clash.
 
+**Expenses**
+- A thesis group logs its costs (GPU or cloud time, datasets, hardware, printing) with an optional receipt (PDF, PNG or JPG, up to 5 MB); receipts are virus-scanned and PDFs checked like proposals.
+- The coordinator sets one budget cap per group; a group is warned from 80% of it and an expense that would pass it is refused.
+- The thesis's supervisor approves or rejects each expense (a rejection needs a reason); a cost summary exports to CSV.
+
 **Security**
 - Rate limits per minute: login 60 per IP, 10 failed tries per account per IP and 100 per account overall except from IPs that logged in to it before (right logins don't count), register 30 per IP, other API paths 300 per user (`429` over limit).
 - Constant-time password check so IDs cannot be guessed by timing.
@@ -245,6 +250,14 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every error is JSON `{"detail": "<one readable sentence>"}`. Validation errors (`422`) are turned into one sentence like `password: String should have at least 8 characters`, so the UI shows them as-is.
 - Common codes: `401` bad or expired token, `403` wrong role or unapproved, `404` not found, `409` a rule blocks the action (the detail says which), `413` too large, `422` bad input, `429` rate limited.
 
+### 10. Expenses (F7)
+
+- A thesis group logs its costs on **Expenses**: a category (GPU or cloud time, dataset, hardware, printing, other), what it was for, an amount in whole taka (BDT), the date (a Dhaka date, never in the future) and an optional receipt (PDF, PNG or JPG, up to 5 MB). Receipts are virus-scanned and PDFs are checked for scripts and attachments, like proposals, then kept on disk; the file type is read from the file's bytes, not from its name.
+- Expenses belong to the **thesis**, so every member of the group shares them. Logging opens once the group is **registered for P1** (`active`) and closes, read-only, when the thesis is completed or archived.
+- A member can edit or delete an expense **only while it is waiting**. The thesis's **supervisor** approves it, or rejects it with a reason; a decision is final. A joined co-supervisor can read the expenses but not decide them. Everyone else, and the coordinator, gets 404.
+- The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
+- Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV. Supervisors see a count badge for expenses waiting for them.
+
 ## How it works
 
 ### Data model
@@ -259,6 +272,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `milestone_templates` | The deadline for each phase and semester (one row per phase and semester): due time, grace days, penalty per day. `theses.deadline_semester_id` says which semester's deadline a group works to (empty = the current one). |
 | `group_milestones` | A thesis group's milestone for its phase in one semester: `submitted_at` and an optional `extended_due_at` (for future deadline extensions, F15). |
 | `deliverables` | Links a group milestone to the version that counts: always the latest upload for that phase. |
+| `expenses` | One cost of a thesis (`thesis_id`): category, description, `amount` (whole taka), `spent_on`, `status` (`pending`, `approved`, `rejected`), who submitted and decided it, the decision note, and the receipt (`receipt_name` as uploaded, `receipt_stored` on disk, `receipt_type`). |
+| `budgets` | The coordinator's budget cap in whole taka. At most one row; it applies to every group. |
 
 Thesis status: `pending` (waiting for the supervisor) → `formed` (accepted, not registered for P1: no thesis ID, no uploads) → `active` (registered for P1, has a thesis ID) → `completed` after P3, or `dropped` (archived after a restart or account deletion). All foreign keys to `users` are `SET NULL`, so deleting a user never deletes a thesis or a version.
 
@@ -307,7 +322,7 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 ### Migrations
 
-`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests.
+`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests → thesis expenses and the budget cap.
 
 ## Project layout (MVC)
 
@@ -372,6 +387,14 @@ docs/           SRS, class diagram (draw.io source + exports), contribution trac
 | POST | `/api/proposals/mine/title-change` (`{title, abstract}`) | student (own thesis) |
 | POST / DELETE | `/api/proposals/title-changes/{id}[/approve]` (approve or reject within 3 days) | the thesis's supervisor |
 | GET | `/api/proposals/versions/{id}/file` | student (own), the thesis's supervisor and joined co-supervisor |
+| GET | `/api/expenses/mine` (the group's expenses, budget summary and flags) | student |
+| POST | `/api/expenses/mine` (form: `category`, `description`, `amount`, `spent_on`, optional `receipt` file) | student, own active thesis |
+| PUT / DELETE | `/api/expenses/mine/{id}` (edit or delete while waiting; a new `receipt` replaces the old) | student, own thesis |
+| GET | `/api/expenses/mine/export`, `/api/expenses/thesis/{id}/export` (CSV cost summary) | student (own), the thesis's supervisor and joined co-supervisor |
+| GET | `/api/expenses/thesis/{id}` | the thesis's supervisor, joined co-supervisor, its students |
+| POST | `/api/expenses/{id}/approve`, `/reject` (`{note}` required) | the thesis's supervisor |
+| GET | `/api/expenses/{id}/receipt` | the thesis's students, supervisor and joined co-supervisor |
+| GET / PUT / DELETE | `/api/expenses/budget` (`{cap}`) | coordinator |
 
 Full request/response shapes are at http://localhost:5174/docs.
 

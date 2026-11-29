@@ -27,6 +27,14 @@ export const TOOLS = {
     to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed with your supervisor.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   },
+  expenses: {
+    to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and your supervisor's approval.",
+    icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,
+  },
+  expense_budget: {
+    to: "/expense-budget", title: "Expense budget", text: "Set the budget cap every thesis group works to.",
+    icon: <><circle cx="12" cy="12" r="9" /><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v1.5M12 16v1.5" /></>,
+  },
   accounts: {
     to: "/accounts", title: "Accounts", text: "View every account and schedule one for deletion if needed.",
     icon: <><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></>,
