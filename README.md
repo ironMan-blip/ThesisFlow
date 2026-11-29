@@ -77,7 +77,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 
 [![ThesisFlow class diagram](docs/470_class_diagram_group7.png)](docs/470_class_diagram_group7.svg)
 
-Group 7's combined class diagram, one draw.io diagram: Member 1's part (F1–F5: semester, archive, originality check, guidelines chat, health score), Member 2's part (F6–F10: groups & teammates, expenses, supervisor requests, novelty alerts, supervisor suggestions) and Member 3's part (auth & accounts, F11–F15). Each feature has its own colour (see the legend). Edit `docs/470_class_diagram_group7.drawio` in draw.io, then export the `.svg` (with "Include a copy of my diagram") and `.png`. The other members' parts will be added to this same file.
+Group 7's combined class diagram: Member 1's part (F1–F5: semester, archive, originality check, guidelines chat, health score), Member 2's part (F6–F10: groups & teammates, expenses, supervisor requests, novelty alerts, supervisor suggestions), Member 3's part (auth & accounts, F11–F15) and Member 4's part (F16–F20: progress log, experiment tracking, rubrics, defense scheduling, final grades). Each feature has its own colour (see the legend).
 
 ## Architecture
 
@@ -349,7 +349,7 @@ frontend/src/
   useAction.js  busy / error / success state for a page's API calls
   tools.jsx     nav + dashboard entry for each tool key the API returns in user.tools
   format.js     shared display formatting
-docs/           SRS, class diagram (draw.io source + exports), contribution tracker
+docs/           SRS, class diagram (SVG + PNG), contribution tracker
 ```
 
 **Rule: logic lives in the backend.** The frontend only shows what the API returns and sends what the user typed. Validation, permissions, status changes, calculations, filtering, sorting, and "can this user do X" checks all go in `services/`. If a page needs a derived value or a flag (e.g. `can_edit`), the API returns it. The frontend never decides it.
