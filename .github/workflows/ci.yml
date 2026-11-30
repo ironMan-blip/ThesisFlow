@@ -42,6 +42,9 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
+      # Two branches that each add the next-numbered migration leave two heads; fail here, not on someone's startup.
+      - name: One migration head
+        run: test "$(alembic heads | wc -l)" -eq 1 || { alembic heads; exit 1; }
       - run: pytest
 
   frontend:
