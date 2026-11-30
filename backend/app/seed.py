@@ -8,7 +8,6 @@ P2, frozen); a ready group with no thesis; a 2-member group inviting the demo st
 teammate-finder profiles; one sign-up awaiting approval, one deletion request, one restart request, one title change.
 """
 
-import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -167,7 +166,7 @@ def main():
                     db.add(ProposalVersion(
                         proposal_id=proposal.id, version_no=v, phase=thesis.phase, title=title, abstract=thesis.abstract,
                         original_filename=f"proposal_v{v}.pdf", stored_filename=path.name, size_bytes=len(data),
-                        sha256=hashlib.sha256(data).hexdigest(), uploaded_by_id=members[(v - 1) % len(members)].id,
+                        uploaded_by_id=members[(v - 1) % len(members)].id,
                         created_at=now - timedelta(hours=n_versions - v + 1),
                     ))
                 gm = progress_service.group_milestone(db, members[0], create=True)

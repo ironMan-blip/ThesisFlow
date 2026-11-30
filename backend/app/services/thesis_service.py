@@ -15,6 +15,8 @@ Every proposal version is stored under the thesis, so it is never lost when acco
 semesters and accounts and never sees individual theses.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import HTTPException, status
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -75,6 +77,9 @@ def mine(db: Session, user: User) -> MyThesisOut:
     can_form_group = form_block is None
     can_add_co_supervisor = live and t.co_supervisor_id is None
     choices = faculty(db) if can_form_group or can_add_co_supervisor else []
+    opens, closes = progress_service.registration_window(db) or (None, None)
+    now = datetime.now(timezone.utc)
+    register_block = progress_service.register_block(db, user)
     return MyThesisOut(
         thesis=user.thesis and ThesisOut.model_validate(user.thesis),
         # Shown phase starts at P1 registration; pending/formed groups are still forming (user.phase is P1 for rules).
@@ -82,12 +87,12 @@ def mine(db: Session, user: User) -> MyThesisOut:
         frozen_reason=s.frozen_reason,
         restart_pending=user.restart_pending,
         restart_approved=user.restart_approved,
-        registration_opens_at=progress_service.registration_opens_at(db),
-        registration_closes_at=progress_service.registration_closes_at(db),
-        registration_open=progress_service.registration_open(db),
-        registration_upcoming=progress_service.registration_upcoming(db),
-        can_register=progress_service.can_register(db, user),
-        register_block=progress_service.register_block(db, user) if live and user.phase == Phase.P1 else None,
+        registration_opens_at=opens,
+        registration_closes_at=closes,
+        registration_open=opens is not None and opens <= now <= closes,
+        registration_upcoming=opens is not None and now < opens,
+        can_register=register_block is None,
+        register_block=register_block if live and user.phase == Phase.P1 else None,
         can_form_group=can_form_group,
         # Only worth explaining while there is no thesis yet; with one, the page shows the thesis instead.
         form_group_block=form_block if t is None and not s.frozen else None,

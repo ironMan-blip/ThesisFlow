@@ -136,8 +136,9 @@ def test_parallel_signup_gives_409(client, db, monkeypatch):
     # Simulate a parallel sign-up: the pre-checks see nothing, the unique constraint catches it.
     monkeypatch.setattr(auth_service, "get_by_id_number", lambda db, n: None)
     monkeypatch.setattr(auth_service, "get_by_email", lambda db, e: None)
-    r = register(client, email="x@bracu.ac.bd", role="faculty", initials="ZZ")
-    assert r.status_code == 409 and r.json()["detail"].startswith("Email, ID number or initials")
+    with pytest.raises(HTTPException) as exc:
+        auth_service.create_user(db, "x@bracu.ac.bd", "12345678", "A", "Password123", Role.faculty, approved=False, initials="ZZ")
+    assert exc.value.status_code == 409 and exc.value.detail.startswith("Email, ID number or initials")
 
 
 def test_signups_wait_for_approval(client, db):

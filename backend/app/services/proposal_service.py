@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -63,7 +62,8 @@ def _upload_block(
     if thesis.status == ThesisStatus.pending:
         return "Your supervisor has not accepted your thesis group yet", s
     if thesis.status != ThesisStatus.active or (user.phase == Phase.P1 and not thesis.p1_registered):
-        if progress_service.registration_open(db) or progress_service.registration_upcoming(db):
+        window = progress_service.registration_window(db)
+        if window and datetime.now(timezone.utc) <= window[1]:  # open now, or opens later this semester
             return "Register your group for P1 on the Thesis page first", s
         return "Your group isn't registered for P1, and P1 registration is closed, so wait for next semester", s
     if s.template is None:
@@ -259,8 +259,8 @@ def _check_pdf(path: Path) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be a PDF") from None
 
 
-def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
-    """Stream the upload to disk. Rejects non-PDF and oversized files. Returns name, size and sha256."""
+def _save_pdf(file: UploadFile) -> tuple[str, int]:
+    """Stream the upload to disk. Rejects non-PDF and oversized files. Returns the stored name and size."""
     max_bytes = settings.max_upload_mb * 1024 * 1024
     head = file.file.read(5)
     if head != b"%PDF-":
@@ -268,7 +268,6 @@ def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
     stored = f"{uuid.uuid4().hex}.pdf"
     path = _upload_dir() / stored
     size = len(head)
-    digest = hashlib.sha256(head)
     try:
         with path.open("wb") as out:
             out.write(head)
@@ -279,14 +278,12 @@ def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
                         status.HTTP_413_CONTENT_TOO_LARGE, f"File is larger than {settings.max_upload_mb} MB"
                     )
                 out.write(chunk)
-                digest.update(chunk)
         _scan(path)  # before parsing, so pypdf never reads a known-bad file
         _check_pdf(path)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    # sha256 is the upload's (as sent); size is what is stored.
-    return stored, path.stat().st_size, digest.hexdigest()
+    return stored, path.stat().st_size  # the checked rewrite's size, not the upload's
 
 
 def _check_version_cap(db: Session, user: User) -> None:
@@ -307,7 +304,7 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         _require_visible(title, abstract)  # this upload sets them; if another sets them first, _check_title below holds
     _check_version_cap(db, user)  # also before storing: a student at the cap can't make the server save and scan files
 
-    stored, size, sha256 = _save_pdf(file)
+    stored, size = _save_pdf(file)
     keep_new_file = True
     try:
         thesis = _lock_thesis(db, user)
@@ -342,7 +339,6 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             original_filename=name if name.strip(". ") else "proposal.pdf",
             stored_filename=stored,
             size_bytes=size,
-            sha256=sha256,
             uploaded_by_id=user.id,
         ))
         progress_service.sync_deliverable(db, gm, user)
@@ -421,24 +417,3 @@ def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, st
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing on the server")
     return path, version.original_filename
-
-
-def recheck_stored_files(db: Session) -> tuple[int, list[tuple[int, str]]]:
-    """Run every stored version through the upload check, which rewrites files that pass (see _check_pdf).
-    For files stored before that rewrite existed, or under an older check. Returns (rewritten, [(version id, why)]).
-    A file that fails is kept untouched: versions are never deleted (SRS F11), so what to do is the coordinator's call."""
-    rewritten, failed = 0, []
-    for version in db.scalars(select(ProposalVersion).order_by(ProposalVersion.id)):
-        path = _upload_dir() / version.stored_filename
-        if not path.is_file():
-            failed.append((version.id, "File is missing on the server"))
-            continue
-        try:
-            _check_pdf(path)
-        except HTTPException as exc:
-            failed.append((version.id, exc.detail))
-            continue
-        version.size_bytes = path.stat().st_size
-        db.commit()  # per file: the file on disk has already changed
-        rewritten += 1
-    return rewritten, failed

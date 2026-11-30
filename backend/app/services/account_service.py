@@ -153,12 +153,16 @@ def _delete(db: Session, user: User) -> None:
     db.delete(user)
 
 
+def _clear_deletion(user: User) -> None:
+    user.deletion_requested_at = user.deletion_approved_at = user.deletion_reason = user.deletion_requested_by_id = None
+
+
 def cancel_deletion(db: Session, user_id: int) -> User:
     """Coordinator only: rejects a request, or cancels an approved one any time before it runs."""
     user = _locked(db, user_id)
     if user is None or not user.deletion_pending:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No deletion request with that id")
-    user.deletion_requested_at = user.deletion_approved_at = user.deletion_reason = user.deletion_requested_by_id = None
+    _clear_deletion(user)
     db.commit()
     db.refresh(user)
     return user
@@ -180,7 +184,7 @@ def run_due_deletions(db: Session, now: datetime | None = None) -> int:
         except HTTPException as exc:
             # Things changed during the wait (e.g. the faculty member took on a thesis): keep the account.
             log.warning("Scheduled deletion of user %s cancelled: %s", user.id, exc.detail)
-            user.deletion_requested_at = user.deletion_approved_at = user.deletion_reason = user.deletion_requested_by_id = None
+            _clear_deletion(user)
         else:
             _delete(db, user)
             deleted += 1

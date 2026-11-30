@@ -18,13 +18,19 @@ export default function AccountsPage() {
   const [role, setRole] = useState("student");
   const tab = TABS[role];
 
-  // The API filters by role and ID prefix; ignore stale replies when the filter changes mid-request.
+  // The API filters by role and ID prefix. Typing waits a moment so each keystroke isn't a request;
+  // stale replies are ignored when the filter changes mid-request.
   useEffect(() => {
     let current = true;
-    api(`/auth/accounts?${new URLSearchParams({ role, id_prefix: query })}`)
-      .then((as) => current && setAccounts(as))
-      .catch((err) => current && setError(err.message));
-    return () => { current = false; };
+    const wait = setTimeout(() => {
+      api(`/auth/accounts?${new URLSearchParams({ role, id_prefix: query })}`)
+        .then((as) => current && setAccounts(as))
+        .catch((err) => current && setError(err.message));
+    }, query ? 250 : 0);
+    return () => {
+      current = false;
+      clearTimeout(wait);
+    };
   }, [role, query, setError]);
 
   const schedule = (reason) => {

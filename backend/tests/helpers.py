@@ -95,6 +95,11 @@ def upload(client, headers, content=PDF, title="My thesis", name="p.pdf", abstra
     )
 
 
+def roll(client, headers):
+    """Start the next semester the way the coordinator does (POST /api/semesters), which runs the rollover."""
+    return client.post("/api/semesters", headers=headers, json={"name": "Next semester"})
+
+
 def close_registration(db):
     """Move the semester start a month back, so P1 registration is over and P1 deadlines can be in the past."""
     db.execute(update(Semester).values(started_at=datetime.now(timezone.utc) - timedelta(days=30)))

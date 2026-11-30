@@ -7,7 +7,7 @@ import pytest
 
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.user import Role, User
-from tests.helpers import auth, me, upload
+from tests.helpers import auth, me, roll, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
 
@@ -114,7 +114,7 @@ def test_p3_completes_the_thesis_for_every_member(client, db):
     for m in db.query(MilestoneTemplate):
         m.due_at, m.grace_days = datetime.now(timezone.utc) - timedelta(minutes=5), 0
     db.flush()
-    res = client.post("/api/milestones/next-semester", headers=coord).json()
+    res = roll(client, coord).json()["rollover_summary"]
     assert res["completed"] == 1  # one thesis group
     assert [me(client, h)["phase"] for h in hs] == [None, None, None]  # completed, for every member
     assert thesis_state(client, hs[2])["thesis"]["status"] == "completed"

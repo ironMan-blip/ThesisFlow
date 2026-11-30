@@ -8,7 +8,7 @@ from app.models.user import Role, User
 from app.schemas import milestone as milestone_schema
 from app.services import milestone_service
 from app.services.progress_service import current_semester_id
-from tests.helpers import PDF, auth, close_registration, form_group, me, student, supervised_student, upload
+from tests.helpers import PDF, auth, close_registration, form_group, me, roll, student, supervised_student, upload
 
 T = datetime(2026, 11, 1, 23, 59, tzinfo=timezone.utc)
 F = datetime(2099, 11, 1, 23, 59, tzinfo=timezone.utc)  # a deadline far in the future
@@ -251,7 +251,7 @@ def test_extension_keeps_upload_open_and_blocks_rollover_after_template_grace(cl
 
     assert upload(client, s).status_code == 201  # extension reopens upload for this group only
     assert upload(client, other).status_code == 409
-    res = client.post("/api/milestones/next-semester", headers=coord)
+    res = roll(client, coord)
     assert (res.status_code, res.json()["detail"]) == (409, "A deadline extension for P1 is still running, wait until it ends")
     assert by_phase(client.get("/api/milestones", headers=s))["P1"]["submission_status"] == "on_time"
 
@@ -310,7 +310,7 @@ def test_coordinator_sets_the_p1_registration_window(client, db):
 def test_each_semester_has_its_own_p1_registration_window(client, db):
     coord = auth(client, db, "c@x.com", Role.coordinator)
     old = client.get("/api/semesters/current", headers=coord).json()["id"]
-    assert client.post("/api/milestones/next-semester", headers=coord).status_code == 200
+    assert roll(client, coord).status_code == 201
     new = client.get("/api/semesters/current", headers=coord).json()["id"]
     body = {"opens_local": "2099-01-01T09:00", "closes_local": "2099-01-08T23:59", "semester_id": old}
     res = client.put("/api/milestones/registration", headers=coord, json=body).json()

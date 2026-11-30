@@ -41,8 +41,6 @@ class ProposalVersion(Base):
     original_filename: Mapped[str] = mapped_column(String(255))
     stored_filename: Mapped[str] = mapped_column(String(64), unique=True)
     size_bytes: Mapped[int] = mapped_column(Integer)
-    # Null for rows uploaded before hashing existed.
-    sha256: Mapped[str | None] = mapped_column(String(64))
     # Null once the uploader's account is deleted; the version itself is kept.
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # App clock, not the database's: it is compared with phase_started_at, also set by the app.

@@ -50,7 +50,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Upload title, abstract and PDF to the current phase while its grace period is open.
 - Real PDF check (by content: starts with `%PDF-`, `%%EOF` in the last 1 KB) and size limit (`MAX_UPLOAD_MB`, 20 MB default; oversized requests get `413` early).
 - Numbered versions (v1, v2, …), newest first, with download links.
-- Identical re-upload reuses the existing version instead of storing a copy.
+- Every upload is a new version, an identical re-upload included (up to 20 per phase).
 - Every past version is kept (SRS F11). Nobody can delete a version: not the student, the supervisor or the coordinator.
 - The first upload fixes the thesis title and abstract. A later upload with a different title or abstract is refused with "Wrong title" / "Wrong abstract". The group can change them **once**, by a request the supervisor must accept within **3 days**.
 - Group members and coordinator can view and download versions.
@@ -100,7 +100,6 @@ git clone https://github.com/ironMan-blip/ThesisFlow.git && cd ThesisFlow
 cp .env.example .env                              # required: fill in every value
 docker compose up --build                         # starts db, backend and frontend
 docker compose exec backend python -m app.seed    # optional: fills the dev DB with test data (see app/seed.py)
-docker compose exec backend python -m app.recheck_uploads  # once, after updating: re-checks PDFs stored by older versions
 ```
 
 On start, the backend runs the database migrations (`alembic upgrade head`) and creates or updates the coordinator account.
@@ -322,7 +321,7 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 ### Migrations
 
-`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests → thesis expenses and the budget cap.
+`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests → thesis expenses and the budget cap → proposal SHA-256 dropped (never read).
 
 ## Project layout (MVC)
 
@@ -374,7 +373,6 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | GET | `/api/milestones` | logged in |
 | PUT | `/api/milestones/registration` | coordinator |
 | PUT | `/api/milestones/{phase}` | coordinator |
-| POST | `/api/milestones/next-semester` | coordinator |
 | GET / POST / DELETE | `/api/theses/mine` (status with the faculty the student can pick, request a group, cancel a pending one) | student |
 | POST / DELETE | `/api/theses/mine/co-supervisor` (`{co_supervisor_id}`: add one to a formed group; withdraw before they join) | student |
 | POST | `/api/theses/mine/register` (register the group for P1, first week only) | student |

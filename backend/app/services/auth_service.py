@@ -71,20 +71,20 @@ def register(db: Session, data: UserCreate) -> User:
     clash = (User.id_number == data.id_number) | (User.email == data.email.lower())
     if data.initials:
         clash |= User.initials == data.initials
-    db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
-    existing = {u.id: u for u in (get_by_id_number(db, data.id_number), get_by_email(db, data.email)) if u}
-    if any(u.approved or now < u.created_at + REVIEW_WINDOW for u in existing.values()):
+    rows = db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
+    existing = [u for u in rows if u.id_number == data.id_number or u.email == data.email.lower()]
+    if any(u.approved or now < u.created_at + REVIEW_WINDOW for u in existing):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
-    for u in existing.values():
-        # The review window ran out: the new submission replaces the old request.
+    # The review window ran out: the new submission replaces the old request. A request nobody reviewed
+    # within the window also stops reserving its initials; a live holder is refused by create_user.
+    stale = existing + [
+        u for u in rows if u not in existing and u.initials == data.initials and not u.approved
+        and now >= u.created_at + REVIEW_WINDOW
+    ]
+    for u in stale:
         db.delete(u)
     db.flush()
-    # A request nobody reviewed within the window stops reserving its initials.
-    holder = data.initials and get_by_initials(db, data.initials)
-    if holder and not holder.approved and now >= holder.created_at + REVIEW_WINDOW:
-        db.delete(holder)
-        db.flush()
     return create_user(
         db, data.email, data.id_number, data.full_name, data.password, data.role, approved=False, initials=data.initials
     )

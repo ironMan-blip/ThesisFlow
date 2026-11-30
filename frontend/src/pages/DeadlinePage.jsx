@@ -16,7 +16,19 @@ const STATUS = {
 
 const pad = (n) => String(n).padStart(2, "0");
 
-function Countdown({ ms }) {
+// Ticks on its own, so only the countdown re-renders each second, not the whole page and its forms.
+// offset: server clock minus browser clock. onZero: called once when it reaches zero.
+function Countdown({ to, offset, onZero }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const ms = new Date(to) - (now + offset);
+  const done = ms <= 0;
+  useEffect(() => {
+    if (done) onZero();
+  }, [done, onZero]);
   const s = Math.max(0, Math.floor(ms / 1000));
   const parts = [[Math.floor(s / 86400), "days"], [pad(Math.floor(s / 3600) % 24), "hrs"], [pad(Math.floor(s / 60) % 60), "min"], [pad(s % 60), "sec"]];
   return (
@@ -36,7 +48,6 @@ export default function DeadlinePage() {
   const [data, setData] = useState(null);
   const [offset, setOffset] = useState(0); // server clock minus browser clock
   const [semesterId, setSemesterId] = useState(null); // coordinator: whose deadlines to show; null = current semester
-  const [now, setNow] = useState(Date.now());
   const action = useAction(); // shared with SemesterSetup
   const { busy: saving, error, notice, setError, run, clear } = action; // busy key is the phase being saved
 
@@ -54,11 +65,7 @@ export default function DeadlinePage() {
     load();
     // Status and late days come from the server, so refresh them now and then.
     const refresh = setInterval(load, 60000);
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      clearInterval(refresh);
-      clearInterval(tick);
-    };
+    return () => clearInterval(refresh);
   }, [load]);
 
   const save = (e, phase) => {
@@ -93,14 +100,6 @@ export default function DeadlinePage() {
       return "P1 registration dates saved.";
     });
   };
-
-  const serverNow = now + offset;
-
-  // A countdown hit zero: fetch at once so open -> grace -> closed and late days update without waiting a minute.
-  const reachedZero = !!data?.milestones.some((m) => m.countdown_to && new Date(m.countdown_to) <= serverNow);
-  useEffect(() => {
-    if (reachedZero) load();
-  }, [reachedZero, load]);
 
   // A new semester was created: show its (current) deadlines.
   const semesterCreated = async () => {
@@ -173,7 +172,8 @@ export default function DeadlinePage() {
                   {m.countdown_to && (
                     <div className="flex items-center gap-3 text-sm text-zinc-600">
                       {m.countdown_label}
-                      <Countdown ms={new Date(m.countdown_to) - serverNow} />
+                      {/* At zero, fetch at once so open -> grace -> closed and late days update without waiting a minute. */}
+                      <Countdown to={m.countdown_to} offset={offset} onZero={load} />
                     </div>
                   )}
                 </div>
