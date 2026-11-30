@@ -296,6 +296,9 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         _refresh_user(db, user)
         if block := _upload_block(db, user)[0]:
             raise HTTPException(status.HTTP_409_CONFLICT, block)
+        if thesis is None or thesis.id != user.thesis_id:
+            # The lock used the thesis id read before the refresh: the student left that group meanwhile.
+            raise HTTPException(status.HTTP_409_CONFLICT, "Your thesis group changed during the upload, try again")
         _check_title(thesis, title, abstract)  # again under the lock: a change may have been approved meanwhile
         if thesis.title is None:
             thesis.title, thesis.abstract = title, abstract

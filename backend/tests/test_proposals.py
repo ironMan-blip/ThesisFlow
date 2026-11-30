@@ -416,3 +416,23 @@ def test_a_frozen_group_cannot_change_its_title(client, db):
     assert client.delete(f"/api/proposals/title-changes/{change_id}", headers=sup).status_code == 204  # rejecting still works
     res = client.post("/api/proposals/mine/title-change", headers=h, json={"title": "New", "abstract": "New one"})
     assert (res.status_code, res.json()["detail"]) == (409, "Your group is frozen, so it can't change its title and abstract")
+
+
+def test_upload_refused_if_the_group_changed_while_the_file_was_saved(client, db, monkeypatch):
+    h = student(client, db, "s@x.com")
+    other = db.get(User, me(client, student(client, db, "t@x.com"))["id"]).thesis
+    user = db.get(User, me(client, h)["id"])
+    save = proposal_service._save_pdf
+
+    def save_then_switch(file):
+        stored = save(file)
+        # Another request moved the student to a different group meanwhile; this request's copy is now stale.
+        db.execute(update(User).where(User.id == user.id).values(thesis_id=other.id).execution_options(synchronize_session=False))
+        return stored
+
+    monkeypatch.setattr(proposal_service, "_save_pdf", save_then_switch)
+    r = upload(client, h)
+    assert (r.status_code, r.json()["detail"]) == (409, "Your thesis group changed during the upload, try again")
+    assert db.scalar(select(ProposalVersion)) is None
+    assert not list((proposal_service._upload_dir()).iterdir())
+

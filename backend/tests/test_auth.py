@@ -237,6 +237,10 @@ def test_register_rejects_bad_email_and_weak_password(client):
     # A name of only spaces would give an empty first name and avatar; padding is trimmed.
     assert register(client, full_name="   ").status_code == 422
     assert register(client, full_name="  Ada Byron ").json()["full_name"] == "Ada Byron"
+    # strip() keeps zero-width and control characters; Bengali joiners stay allowed.
+    for hidden in ["\u200b", "Ada\nByron", "\u200d", "123"]:
+        assert register(client, full_name=hidden, id_number="87654321").status_code == 422, hidden
+    assert register(client, full_name="র\u200dযাব", id_number="87654321", email="b@g.bracu.ac.bd").status_code == 201
 
 
 def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_path, timelines):
