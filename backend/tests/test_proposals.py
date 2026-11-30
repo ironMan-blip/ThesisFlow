@@ -436,3 +436,22 @@ def test_upload_refused_if_the_group_changed_while_the_file_was_saved(client, db
     assert db.scalar(select(ProposalVersion)) is None
     assert not list((proposal_service._upload_dir()).iterdir())
 
+
+
+@pytest.mark.parametrize("title, abstract", [
+    ("​", "Abstract"),  # zero-width space only: strip() keeps it
+    ("Title\x07", "Abstract"),  # control character
+    ("Line\nbreak", "Abstract"),  # titles are one line
+    ("Title", "​​"),
+    ("Title", "Bad\x00byte"),
+])
+def test_title_and_abstract_must_be_visible_text(client, db, title, abstract):
+    h = student(client, db, "s@x.com")
+    res = upload(client, h, title=title, abstract=abstract)
+    assert res.status_code == 422
+    assert "hidden or control characters" in res.json()["detail"]
+
+
+def test_abstract_keeps_line_breaks_and_bengali_joiners(client, db):
+    h = student(client, db, "s@x.com")
+    assert upload(client, h, title="ক্‍ষ Study", abstract="First line\n\tSecond line").status_code == 201

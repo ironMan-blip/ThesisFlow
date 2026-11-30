@@ -103,7 +103,19 @@ def _clean(title: str, abstract: str) -> tuple[str, str]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Title must be 1 to 255 characters")
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Abstract must be 1 to {MAX_ABSTRACT_CHARS} characters")
+    for name, text, extra in (("Title", title, ""), ("Abstract", abstract, "\n\t")):
+        if not _visible(text, extra):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{name} must contain letters or digits and no hidden or control characters",
+            )
     return title, abstract
+
+
+def _visible(text: str, extra: str) -> bool:
+    # strip() keeps zero-width and control characters, so "​" alone would pass as a title. Same rule as
+    # sign-up names: ZWNJ/ZWJ are allowed (Bengali text needs them); extra is what else may appear (abstract line breaks).
+    return any(c.isalnum() for c in text) and all(c.isprintable() or c in "‌‍" + extra for c in text)
 
 
 def _check_title(thesis: Thesis | None, title: str, abstract: str) -> None:

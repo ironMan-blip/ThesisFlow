@@ -343,3 +343,99 @@ def test_an_empty_semesters_table_gets_a_current_semester(client, db):
                      json={"opens_local": "0001-01-01T00:00", "closes_local": "2099-01-08T23:59", "semester_id": sid})
     assert res.status_code == 422
     assert client.get("/api/milestones", headers=coord).status_code == 200
+
+
+def _committed_semester():
+    # Real sessions and commits: these races are between two transactions.
+    from sqlalchemy.orm import Session
+
+    from app.models.semester import Semester
+    from tests.conftest import engine
+
+    with Session(engine) as setup:
+        row = Semester(started_at=datetime.now(timezone.utc))
+        setup.add(row)
+        setup.commit()
+        return row.id
+
+
+def _drop_semesters_from(first_id):
+    from sqlalchemy import delete
+    from sqlalchemy.orm import Session
+
+    from app.models.semester import Semester
+    from tests.conftest import engine
+
+    with Session(engine) as cleanup:
+        cleanup.execute(delete(MilestoneTemplate).where(MilestoneTemplate.semester_id >= first_id))
+        cleanup.execute(delete(Semester).where(Semester.id >= first_id))
+        cleanup.commit()
+
+
+def test_a_second_rollover_sent_at_the_same_time_is_refused(tables):
+    import threading
+
+    from fastapi import HTTPException
+    from sqlalchemy import func
+    from sqlalchemy.orm import Session
+
+    from app.models.semester import Semester
+    from app.services import progress_service
+    from tests.conftest import engine
+
+    first = _committed_semester()
+    try:
+        with Session(engine) as a, Session(engine) as b:
+            # A is mid-rollover (holds the lock on the semester it ends); B is a double-click.
+            a.scalar(select(Semester).order_by(Semester.id.desc()).limit(1).with_for_update())
+            got = {}
+
+            def second():
+                try:
+                    progress_service.next_semester(b)
+                except HTTPException as exc:
+                    got["status"] = exc.status_code
+
+            t = threading.Thread(target=second)
+            t.start()
+            t.join(0.5)
+            assert t.is_alive()  # waits for A instead of rolling over alongside it
+            progress_service.next_semester(a)
+            t.join(5)
+            assert got == {"status": 409}
+        with Session(engine) as check:
+            assert check.scalar(select(func.count(Semester.id)).where(Semester.id >= first)) == 2  # one rollover only
+    finally:
+        _drop_semesters_from(first)
+
+
+def test_deadline_and_registration_saves_wait_for_each_other(tables):
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    from app.models.semester import Semester
+    from app.schemas.milestone import MilestoneIn, RegistrationIn
+    from tests.conftest import engine
+
+    sid = _committed_semester()
+    later = F.replace(tzinfo=None)
+    saves = [
+        lambda s: milestone_service.set_milestone(
+            s, Phase.P1, MilestoneIn(due_local=later, grace_days=0, penalty_per_day=0, semester_id=sid)
+        ),
+        lambda s: milestone_service.set_registration(
+            s, RegistrationIn(opens_local=later - timedelta(days=9), closes_local=later - timedelta(days=2), semester_id=sid)
+        ),
+    ]
+    try:
+        with Session(engine) as a, Session(engine) as b:
+            a.get(Semester, sid, with_for_update=True)  # the other save, not committed yet
+            for save in saves:
+                b.execute(text("SET lock_timeout = '300ms'"))
+                with pytest.raises(OperationalError):  # waits instead of checking against the old value
+                    save(b)
+                b.rollback()
+    finally:
+        _drop_semesters_from(sid)

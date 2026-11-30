@@ -86,11 +86,11 @@ def student(client, db, email):
     return supervised_student(client, db, email)[0]
 
 
-def upload(client, headers, content=PDF, title="My thesis", name="p.pdf"):
+def upload(client, headers, content=PDF, title="My thesis", name="p.pdf", abstract="About it"):
     return client.post(
         "/api/proposals/mine/versions",
         headers=headers,
-        data={"title": title, "abstract": "About it"},
+        data={"title": title, "abstract": abstract},
         files={"file": (name, content, "application/pdf")},
     )
 

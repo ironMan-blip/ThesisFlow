@@ -251,6 +251,11 @@ def next_semester(db: Session) -> dict[str, int]:
     """Coordinator: end the semester. Moves students on, applies P3 deferrals and saves freezes. Deadlines are
     independent of semesters: they are kept, and a group still working to an open deadline carries on with it."""
     now = _now()
+    # Locks the semester being ended. A second rollover sent at the same time (double-click, two tabs) waits here,
+    # then finds that semester already ended instead of rolling over again.
+    ending = db.scalar(select(Semester).order_by(Semester.id.desc()).limit(1).with_for_update())
+    if ending is not None and ending.id != current_semester_id(db):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The semester was just rolled over. Reload the page")
     db.scalars(select(MilestoneTemplate).with_for_update()).all()  # no deadline edits mid-rollover
     extended = db.scalars(
         select(GroupMilestone).where(

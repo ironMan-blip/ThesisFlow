@@ -85,14 +85,20 @@ def timeline(db: Session, user: User, semester_id: int | None = None) -> Timelin
     )
 
 
+def _locked_semester(db: Session, semester_id: int) -> Semester | None:
+    # Row lock: set_registration and set_milestone each check the other's value (P1 due after registration
+    # closes), so two saves at once must not both pass against the old one.
+    return db.get(Semester, semester_id, with_for_update=True, populate_existing=True)
+
+
 def set_registration(db: Session, data: RegistrationIn) -> None:
     """Coordinator: one semester's P1 registration window. Groups already registered stay registered."""
     if data.closes_at <= data.opens_at:
         raise HTTPException(422, "P1 registration must close after it opens")
-    semester = db.get(Semester, data.semester_id)
+    semester = _locked_semester(db, data.semester_id)
     if semester is None:
         raise HTTPException(422, "Pick the semester this registration is for")
-    p1 = db.get(MilestoneTemplate, (Phase.P1, semester.id))
+    p1 = db.get(MilestoneTemplate, (Phase.P1, semester.id), populate_existing=True)
     if p1 and p1.due_at <= data.closes_at:
         # Same rule as set_milestone, from the other side.
         raise HTTPException(422, "P1 registration must close before P1 is due")
@@ -104,10 +110,10 @@ def set_milestone(db: Session, phase: Phase, data: MilestoneIn) -> None:
     # No cross-phase order check: students in different phases have separate deadlines each semester.
     # One deadline per phase and semester: editing another semester's leaves this one alone.
     now = datetime.now(timezone.utc)
-    semester = db.get(Semester, data.semester_id)
+    semester = _locked_semester(db, data.semester_id)
     if semester is None:
         raise HTTPException(422, "Pick the semester this deadline is for")
-    current = db.get(MilestoneTemplate, (phase, semester.id))
+    current = db.get(MilestoneTemplate, (phase, semester.id), populate_existing=True)
     due_at = data.due_at
     if current and current.due_at.replace(second=0, microsecond=0) == due_at.replace(second=0, microsecond=0):
         # The form only sends whole minutes, so the same minute means "keep this due date", even one set with seconds.
