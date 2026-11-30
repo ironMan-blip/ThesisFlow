@@ -79,11 +79,11 @@ export default function TeammatesPage() {
 
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden lg:col-span-3">
           <div className="border-b border-zinc-200 px-4 py-3 sm:px-6">
-            <div className="relative">
-              <Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400">{ICONS.search}</Icon>
+            <label className="input w-full">
+              <Icon className="size-4 text-zinc-400">{ICONS.search}</Icon>
               <input type="search" aria-label="Search interests and skills" placeholder="Search interests or skills"
-                value={query} onChange={(e) => setQuery(e.target.value)} className="input w-full pl-9" />
-            </div>
+                value={query} onChange={(e) => setQuery(e.target.value)} className="grow" />
+            </label>
           </div>
           {!results ? (
             <Skeleton rows={3} />

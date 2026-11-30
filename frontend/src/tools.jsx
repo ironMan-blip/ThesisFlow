@@ -18,11 +18,11 @@ export const TOOLS = {
     icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   },
   meetings: {
-    to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed with your supervisor.",
+    to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   },
   expenses: {
-    to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and your supervisor's approval.",
+    to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and supervisor approval.",
     icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,
   },
   expense_budget: {

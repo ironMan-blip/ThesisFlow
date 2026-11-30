@@ -57,11 +57,11 @@ export default function AccountsPage() {
                 }`}>{t}</button>
             ))}
           </div>
-          <div className="relative w-full sm:w-64">
-            <Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400">{ICONS.search}</Icon>
-            <input type="search" inputMode="numeric" aria-label="Search by ID" placeholder="Search by ID"
-              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="input w-full pl-9" />
-          </div>
+          <label className="input w-full sm:w-64">
+              <Icon className="size-4 text-zinc-400">{ICONS.search}</Icon>
+              <input type="search" inputMode="numeric" aria-label="Search by ID" placeholder="Search by ID"
+              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="grow" />
+            </label>
         </div>
 
         {!accounts ? (

@@ -111,7 +111,7 @@ export default function DeadlinePage() {
   const deadlines = (
     <>
       {data?.can_edit && (
-        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-wrap items-end justify-between gap-4 p-6">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-row flex-wrap items-end justify-between gap-4 p-6">
           <p className="max-w-prose text-sm text-zinc-600">
             Each semester has its own P1 registration and deadlines. Groups work to the deadlines of the semester they registered for P1
             in, or moved into their phase in, even after the next semester starts.

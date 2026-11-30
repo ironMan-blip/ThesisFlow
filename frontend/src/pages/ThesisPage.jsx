@@ -75,7 +75,7 @@ export default function ThesisPage() {
 
       {/* Where the student stands comes first; the steps to get further follow below. */}
       {state && (
-        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-wrap items-center justify-between gap-4 p-6">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-row flex-wrap items-center justify-between gap-4 p-6">
           <div>
             <p className="text-sm text-zinc-500">Current phase</p>
             <p className="mt-1 text-2xl font-semibold">{state.phase ?? (t?.status === "completed" ? "Thesis complete" : t ? "Group formation" : "No thesis yet")}</p>
@@ -178,7 +178,7 @@ export default function ThesisPage() {
           )}
 
           {state.show_p1_registration && (
-            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-wrap items-center justify-between gap-4 p-6">
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-row flex-wrap items-center justify-between gap-4 p-6">
               <div className="max-w-prose">
                 <h2 className="font-semibold">P1 registration</h2>
                 <p className="mt-1 text-sm text-zinc-600">
