@@ -20,15 +20,16 @@ from app.services import progress_service, review_service, semester_service, the
 
 CHUNK = 1024 * 1024
 # Content a PDF viewer could run or hand to the OS: scripts, launch actions, attached files, XFA forms.
-ACTIVE_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/EmbeddedFile", "/XFA", "/RichMedia"}
+# /EF holds a file spec's embedded file (e.g. in a FileAttachment annotation); /3DD a 3D model, which can carry scripts.
+ACTIVE_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/EmbeddedFile", "/EF", "/XFA", "/RichMedia", "/3DD"}
 # /GoToR opens another file: a UNC path (\\host\share) makes Windows send the reader's login hash to that host.
 # Sound, Movie and Rendition play embedded media, more parser surface in the reader for no proposal content.
 ACTIVE_ACTIONS = {
     "/JavaScript", "/Launch", "/ImportData", "/GoToE", "/GoToR", "/RichMediaExecute", "/SubmitForm",
     "/Sound", "/Movie", "/Rendition",
 }
-# Annotations that hold or play media.
-MEDIA_ANNOTATIONS = {"/Sound", "/Movie", "/Screen"}
+# Annotations that hold or play media, attached files or 3D models.
+MEDIA_ANNOTATIONS = {"/Sound", "/Movie", "/Screen", "/FileAttachment", "/3D"}
 LINK_SCHEMES = ("http://", "https://", "mailto:")
 # Bounds the object walk, so a crafted file with millions of tiny objects can't tie up a worker.
 MAX_PDF_OBJECTS = 200_000
@@ -338,8 +339,9 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             phase=user.phase,
             title=title,
             abstract=abstract,
-            # "..", "." or only dots and spaces is no file name: fall back to a plain one.
-            original_filename=name if name.strip(". ") else "proposal.pdf",
+            # Fall back to a plain name for "..", a non-.pdf name, or hidden characters: a right-to-left override
+            # makes "x‮fdp.exe" show as "xexe.pdf" but download as an .exe.
+            original_filename=name if _visible(name, "") and name.lower().endswith(".pdf") else "proposal.pdf",
             stored_filename=stored,
             size_bytes=size,
             uploaded_by_id=user.id,

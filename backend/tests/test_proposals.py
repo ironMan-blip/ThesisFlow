@@ -317,12 +317,26 @@ def test_only_real_pdfs_without_active_content_are_stored(client, db, tmp_path):
             NameObject("/Rect"): ArrayObject(),
         }))),
         make_pdf(lambda w: w.add_attachment("run.exe", b"MZ")),
+        # An attached file or 3D model on a page, not in the document's name tree.
+        make_pdf(lambda w: w.add_annotation(0, DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/FileAttachment"),
+            NameObject("/Rect"): ArrayObject(), NameObject("/FS"): DictionaryObject({
+                NameObject("/F"): TextStringObject("run.exe"), NameObject("/EF"): DictionaryObject(),
+            }),
+        }))),
+        make_pdf(lambda w: w.add_annotation(0, DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/3D"),
+            NameObject("/Rect"): ArrayObject(), NameObject("/3DD"): DictionaryObject(),
+        }))),
         make_pdf(lambda w: w.encrypt("secret")),
     ):
         res = upload(client, h, content=bad)
         assert res.status_code == 422, res.json()
     assert len(client.get("/api/proposals/mine", headers=h).json()["versions"]) == 1
     assert len(list((tmp_path / "proposals").iterdir())) == 1  # refused files are not kept
+    # A name that hides its real extension, or isn't a .pdf, is stored under a plain one.
+    for name in ("x‮fdp.exe", "notes.exe", ".."):
+        assert upload(client, h, name=name).json()["versions"][0]["original_filename"] == "proposal.pdf"
 
 
 def test_web_links_are_kept(client, db):
