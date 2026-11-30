@@ -254,6 +254,15 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every error is JSON `{"detail": "<one readable sentence>"}`. Validation errors (`422`) are turned into one sentence like `password: String should have at least 8 characters`, so the UI shows them as-is.
 - Common codes: `401` bad or expired token, `403` wrong role or unapproved, `404` not found, `409` a rule blocks the action (the detail says which), `413` too large, `422` bad input, `429` rate limited.
 
+### 11. Supervisor requests, limits and the queue (F8)
+
+- On **Thesis group**, a member of a ready group names up to **three supervisors in order**. The first is asked (it appears in their inbox with "you are their first choice" and a reply-by date). They accept, which forms the group, or decline.
+- The group **moves on to its next choice** when the supervisor **declines**, does not answer within **3 days** (a background job checks every 5 minutes), is **full**, or has their account deleted. The group sees each choice and where it stands. Only the supervisor being asked sees the request.
+- A supervisor is **full** when the groups they supervise (formed or active) reach their limit: their own, else the coordinator's default. A full supervisor is skipped, and when an acceptance fills someone up, every other group still asking them moves on at once. Accepting never goes past a limit. With no limit set, nobody is limited.
+- When no choice is left, the group is **queued**: pending, with no supervisor. It can cancel and choose again, or wait for the coordinator.
+- On **Supervisor allocation** the coordinator sets the default limit and a limit per supervisor, sees each supervisor's load, and **places** each queued group with a supervisor who has room; the group is formed at once, as if they had accepted. This is the one place the coordinator sees a group, and only its name, members and choices, never the thesis. Every step (requested, asked, declined, expired, skipped, accepted, queued, placed, cancelled) is kept in the **allocation log**.
+- Supervisors see their own load and limit on **Theses**.
+
 ### 10. Expenses (F7)
 
 - A thesis group logs its costs on **Expenses**: a category (GPU or cloud time, dataset, hardware, printing, other), what it was for, an amount in whole taka (BDT), the date (a Dhaka date, never in the future) and an optional receipt (PDF, PNG or JPG, up to 5 MB). Receipts are virus-scanned and PDFs are checked for scripts and attachments, like proposals, then kept on disk; the file type is read from the file's bytes, not from its name.
@@ -287,6 +296,10 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `deliverables` | Links a group milestone to the version that counts: always the latest upload for that phase. |
 | `expenses` | One cost of a thesis (`thesis_id`): category, description, `amount` (whole taka), `spent_on`, `status` (`pending`, `approved`, `rejected`), who submitted and decided it, the decision note, and the receipt (`receipt_name` as uploaded, `receipt_stored` on disk, `receipt_type`). |
 | `budgets` | The coordinator's budget cap in whole taka. At most one row; it applies to every group. |
+| `supervisor_requests` | A group's ordered supervisor choices (`thesis_id`, `supervisor_id`, `rank` 1 to 3, `state`: `waiting`, `asked`, `accepted`, `declined`, `expired`, `skipped`, `note` for why it was skipped, `asked_at`). The one `asked` is `theses.supervisor_id`; a pending thesis with no supervisor is in the queue. |
+| `faculty_profiles` | A faculty member's own limit on supervised groups (`max_groups`; empty = the default applies). Research interests for supervisor suggestions (F10) go here. |
+| `supervision_settings` | The coordinator's default limit on groups per supervisor. At most one row; no row means no limit. |
+| `allocation_events` | The allocation log: each step of a supervisor request, with the group name copied so it survives a cancel. |
 
 Thesis status: `pending` (waiting for the supervisor) → `formed` (accepted, not registered for P1: no thesis ID, no uploads) → `active` (registered for P1, has a thesis ID) → `completed` after P3, or `dropped` (archived after a restart or account deletion). All foreign keys to `users` are `SET NULL`, so deleting a user never deletes a thesis or a version.
 

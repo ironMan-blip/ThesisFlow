@@ -5,9 +5,38 @@ import { memberNames, personName, when } from "../format";
 import { useAction } from "../useAction";
 import GroupSection from "./GroupSection";
 
+const CHOICE_STATE = {
+  asked: ["Asked now", "bg-teal-50 text-teal-800 ring-teal-600/20"],
+  waiting: ["Next in line", "bg-zinc-50 text-zinc-600 ring-zinc-200"],
+  declined: ["Declined", "bg-red-50 text-red-800 ring-red-600/20"],
+  expired: ["No answer", "bg-amber-50 text-amber-800 ring-amber-600/20"],
+  accepted: ["Accepted", "bg-teal-50 text-teal-800 ring-teal-600/20"],
+  skipped: ["Skipped", "bg-zinc-50 text-zinc-600 ring-zinc-200"],
+};
+const SKIP_WHY = { full: "full", unavailable: "unavailable", placed: "placed by the coordinator", "not needed": "not needed" };
+
+// Where each of the group's supervisor choices stands, in the order they are asked.
+function Choices({ choices }) {
+  return (
+    <ol className="space-y-2" aria-label="Your supervisor choices">
+      {choices.map((c) => {
+        const [label, tone] = CHOICE_STATE[c.state];
+        return (
+          <li key={c.rank} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-5 font-medium tabular-nums text-zinc-500">{c.rank}.</span>
+            <span className="font-medium">{c.supervisor ? personName(c.supervisor) : "Account deleted"}</span>
+            <span className={`badge ${tone}`}>{label}{c.state === "skipped" && c.note && `: ${SKIP_WHY[c.note] ?? c.note}`}</span>
+            {c.reply_by && <span className="text-zinc-500">answer expected by <span className="tabular-nums">{when(c.reply_by)}</span></span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function ThesisPage() {
   const [state, setState] = useState(null);
-  const [supervisor, setSupervisor] = useState("");
+  const [picks, setPicks] = useState(["", "", ""]); // first, second and third choice
   const { busy, error, notice, setError, run, clear } = useAction();
 
   const load = useCallback(() => api("/theses/mine").then(setState).catch((err) => setError(err.message)), [setError]);
@@ -17,10 +46,14 @@ export default function ThesisPage() {
 
   const submit = (e) => {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
     run("ask", async () => {
-      setState(await api("/theses/mine", { method: "POST", body: { supervisor_id: Number(f.get("supervisor_id")) } }));
-      return "Request sent. Your group is formed, with its thesis ID, when your supervisor accepts. You can add a co-supervisor after that.";
+      const body = { supervisor_id: Number(picks[0]), backup_ids: picks.slice(1).filter(Boolean).map(Number) };
+      const res = await api("/theses/mine", { method: "POST", body });
+      setState(res);
+      setPicks(["", "", ""]);
+      return res.in_queue
+        ? "None of your choices could take your group right now, so it waits for the coordinator to place it."
+        : `Request sent. Your group is formed, with its thesis ID, when a supervisor accepts. If they decline or don't answer within ${res.reply_days} days, your next choice is asked.`;
     });
   };
 
@@ -64,7 +97,8 @@ export default function ThesisPage() {
         intro="Form your group with other students, then choose a supervisor. You need both before you can upload proposals."
         help={[
           "Create a group or accept an invitation. Invite teammates from Find teammates.",
-          "Once your group has at least 3 members, any member can choose a supervisor and send the request. The thesis belongs to the whole group, and it forms when the supervisor accepts.",
+          "Once your group has at least 3 members, any member can choose up to three supervisors in order and send the request. The thesis belongs to the whole group, and it forms when a supervisor accepts.",
+          "Your first choice is asked first. If they decline, don't answer in time, or are full, your next choice is asked. If none can take you, the coordinator places your group.",
           "After that any member can add a co-supervisor. They join when both they and your supervisor accept.",
           "Students can join or leave until your group registers for P1. After that, the group is fixed.",
           "Every proposal version is kept under your thesis ID.",
@@ -135,12 +169,25 @@ export default function ThesisPage() {
                   <p className="mb-2 text-sm text-zinc-500">Students</p>
                   <p className="font-medium">{memberNames(t)}</p>
                 </div>
-                <div>
-                  <p className="mb-2 text-sm text-zinc-500">
-                    Supervisor{t.status === "pending" && " (waiting to accept)"}
+                {state.in_queue ? (
+                  <p role="status" className="alert border-amber-200 bg-amber-50 text-amber-900">
+                    <Icon className="mt-px size-4">{ICONS.alert}</Icon>
+                    <span>No supervisor could take your group, so it is waiting for the coordinator to place it. You can also cancel the request and choose again.</span>
                   </p>
-                  {t.supervisor && <Person user={t.supervisor} />}
-                </div>
+                ) : (
+                  <div>
+                    <p className="mb-2 text-sm text-zinc-500">
+                      Supervisor{t.status === "pending" && " (asked now, waiting to accept)"}
+                    </p>
+                    {t.supervisor && <Person user={t.supervisor} />}
+                  </div>
+                )}
+                {state.choices.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-sm text-zinc-500">Your choices, in order</p>
+                    <Choices choices={state.choices} />
+                  </div>
+                )}
                 {t.co_supervisor && (
                   <div>
                     <p className="mb-2 text-sm text-zinc-500">
@@ -215,19 +262,30 @@ export default function ThesisPage() {
                   <Icon className="mt-px size-4">{ICONS.alert}</Icon><span>{state.form_group_block}.</span>
                 </p>
               )}
-              <fieldset disabled={!state.can_form_group} className="flex flex-wrap items-end gap-3">
-                <label className="fieldset min-w-56 flex-1">
-                  Supervisor
-                  <select name="supervisor_id" required value={supervisor} onChange={(e) => setSupervisor(e.target.value)} className="select w-full">
-                    <option value="" disabled>Choose a faculty member</option>
-                    {state.faculty_choices.map((f) => <option key={f.id} value={f.id}>{personName(f)}</option>)}
-                  </select>
-                </label>
-                <button disabled={busy === "ask" || !state.faculty_choices.length} className="btn btn-primary">
-                  {busy === "ask" ? "Sending…" : "Send request"}
+              <fieldset disabled={!state.can_form_group} className="space-y-4">
+                {["First choice", "Second choice (optional)", "Third choice (optional)"].slice(0, state.max_choices).map((label, i) => (
+                  <label key={label} className="fieldset block max-w-md">
+                    {label}
+                    <select required={i === 0} value={picks[i]} onChange={(e) => setPicks((p) => p.map((v, j) => (j === i ? e.target.value : v)))} className="select w-full">
+                      <option value="" disabled={i === 0}>{i === 0 ? "Choose a faculty member" : "No second choice"}</option>
+                      {state.supervisor_options
+                        .filter((o) => String(o.id) === picks[i] || !picks.includes(String(o.id)))
+                        .map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {personName(o)}{o.limit !== null && ` ? ${o.load} of ${o.limit} groups`}{o.full && " ? full"}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ))}
+                <p className="text-sm text-zinc-500">
+                  They are asked one at a time, in this order. A supervisor who is full is skipped, and one who doesn't answer within {state.reply_days} days is skipped too.
+                </p>
+                <button disabled={busy === "ask" || !state.supervisor_options.length || !picks[0]} className="btn btn-primary">
+                  {busy === "ask" ? "Sending?" : "Send request"}
                 </button>
               </fieldset>
-              {state.can_form_group && !state.faculty_choices.length && <p className="text-sm text-zinc-500">No faculty members are available yet.</p>}
+              {state.can_form_group && !state.supervisor_options.length && <p className="text-sm text-zinc-500">No faculty members are available yet.</p>}
             </form>
           )}
         </>

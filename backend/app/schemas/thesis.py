@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.milestone import Phase
+from app.models.supervision import MAX_CHOICES, REPLY_DAYS, RequestState
 from app.models.thesis import ThesisStatus
 from app.models.user import Role
 from app.schemas.proposal import MAX_FEEDBACK_CHARS, ProposalVersionOut, TitleChangeOut, mark_versions
@@ -19,6 +20,24 @@ class PersonOut(BaseModel):
     id_number: str
     email: str
     monogram: str
+
+
+class SupervisorOption(PersonOut):
+    """A faculty member a group can pick, with how full they are."""
+
+    load: int  # groups they supervise now
+    limit: int | None  # None = no limit applies to them
+    full: bool  # a full supervisor is skipped when the group's turn comes
+
+
+class ChoiceOut(BaseModel):
+    """One of the group's ordered supervisor choices and where it stands."""
+
+    rank: int  # 1 = first choice
+    supervisor: PersonOut | None
+    state: RequestState
+    note: str  # why it was skipped: full, unavailable, ...
+    reply_by: datetime | None  # while asked: when they are skipped if they haven't answered
 
 
 class ThesisOut(BaseModel):
@@ -62,6 +81,8 @@ class SupervisionRequestOut(ThesisOut):
     # supervisor: form the group; co_supervisor: join it as co-supervisor; co_supervisor_approval: the supervisor
     # agrees to the co-supervisor the student added.
     slot: Literal["supervisor", "co_supervisor", "co_supervisor_approval"]
+    rank: int | None = None  # supervisor slot: which of the group's choices this is (1 = first)
+    reply_by: datetime | None = None  # supervisor slot: after this, the group moves on to its next choice
 
 
 class MyThesisOut(BaseModel):
@@ -85,10 +106,17 @@ class MyThesisOut(BaseModel):
     faculty_choices: list[PersonOut]
     show_deferral_warning: bool  # an active, unfrozen thesis deferred before: resubmit P3 or be frozen
     show_p1_registration: bool  # an active, unfrozen group in P1 sees its registration status
+    # Supervisor choices (F8): who can be picked and how full each is; where a pending request stands; no one left to ask.
+    supervisor_options: list[SupervisorOption] = []
+    choices: list[ChoiceOut] = []
+    in_queue: bool = False  # nobody could take the group: it waits for the coordinator to place it
+    max_choices: int = MAX_CHOICES
+    reply_days: int = REPLY_DAYS
 
 
 class ThesisRequestIn(BaseModel):
-    supervisor_id: int  # a group is formed with a supervisor only; a co-supervisor is added afterwards
+    supervisor_id: int  # the first choice; a co-supervisor is added after the group is formed
+    backup_ids: list[int] = Field(default_factory=list, max_length=MAX_CHOICES - 1)  # second and third choice, in order
 
 
 class CoSupervisorIn(BaseModel):

@@ -7,6 +7,7 @@ import { memberNames, personName, when } from "../format";
 import { useAction } from "../useAction";
 
 const fullName = (p) => (p ? personName(p) : "Account deleted");
+const ORDINAL = { 1: "first", 2: "second", 3: "third" };
 
 function Requests({ requests, decide, busy }) {
   if (!requests.length) return null;
@@ -19,13 +20,20 @@ function Requests({ requests, decide, busy }) {
         {requests.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
             {/* The member who asked may have deleted their account since; any member stands for the group then. */}
-            <Person user={r.student ?? r.members[0]}>
-              {" "}· {r.slot === "supervisor"
-                ? <>asks, for their group <GroupName thesis={r} /> of {r.members.length}, for you to be their supervisor (accepting forms the group)</>
-                : r.slot === "co_supervisor"
-                  ? `asks you to be co-supervisor of ${r.code ?? "their thesis"} (you join once ${fullName(r.supervisor)} also accepts)`
-                  : `wants ${fullName(r.co_supervisor)} as co-supervisor of ${r.code ?? "their thesis"} (they join once you both accept)`}
-            </Person>
+            <div className="min-w-0 space-y-1.5">
+              <Person user={r.student ?? r.members[0]}>
+                {" "}· {r.slot === "supervisor"
+                  ? <>asks, for their group <GroupName thesis={r} /> of {r.members.length}, for you to be their supervisor (accepting forms the group)</>
+                  : r.slot === "co_supervisor"
+                    ? `asks you to be co-supervisor of ${r.code ?? "their thesis"} (you join once ${fullName(r.supervisor)} also accepts)`
+                    : `wants ${fullName(r.co_supervisor)} as co-supervisor of ${r.code ?? "their thesis"} (they join once you both accept)`}
+              </Person>
+              {r.slot === "supervisor" && r.rank && (
+                <p className="text-sm text-zinc-500">
+                  You are their {ORDINAL[r.rank] ?? `#${r.rank}`} choice. Answer by <span className="tabular-nums">{when(r.reply_by)}</span>, or they ask their next choice.
+                </p>
+              )}
+            </div>
             <DecideButtons busy={busy === r.id} onReject={() => decide(r, false)} onApprove={() => decide(r, true)}
               reject="Decline" approve="Accept" />
           </li>
@@ -39,11 +47,13 @@ export default function ThesesPage() {
   const { refreshCounts } = useOutletContext();
   const [theses, setTheses] = useState(null);
   const [requests, setRequests] = useState([]);
+  const [capacity, setCapacity] = useState(null);
   const { busy, error, notice, setError, run, clear } = useAction();
 
   const load = useCallback(async () => {
     setTheses(await api("/theses"));
     setRequests(await api("/theses/requests"));
+    setCapacity(await api("/supervision/capacity"));
   }, []);
 
   useEffect(() => {
@@ -97,6 +107,14 @@ export default function ThesesPage() {
       />
 
       <Alerts error={error} notice={notice} floating onDismiss={clear} />
+
+      {capacity && (
+        <p className={`text-sm ${capacity.full ? "font-medium text-amber-800" : "text-zinc-600"}`}>
+          {capacity.limit === null
+            ? `You supervise ${capacity.load} ${capacity.load === 1 ? "group" : "groups"}. The coordinator has set no limit.`
+            : `You supervise ${capacity.load} of ${capacity.limit} groups${capacity.full ? ". You are full, so new groups skip you." : `, ${capacity.free} more can ask you.`}`}
+        </p>
+      )}
 
       <Requests requests={requests} decide={decide} busy={busy} />
 
