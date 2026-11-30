@@ -7,7 +7,7 @@ import { TOOLS } from "../tools";
 
 function ToolCard({ to, icon, title, count, children }) {
   return (
-    <Link to={to} className="card group relative flex flex-col p-6 transition duration-200 hover:-translate-y-0.5 hover:shadow-lift hover:ring-teal-600/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
+    <Link to={to} className="card bg-base-100 shadow-xs ring-1 ring-base-300 group relative flex flex-col p-6 transition duration-200 hover:-translate-y-0.5 hover:shadow-md hover:ring-teal-600/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
       <span className="grid size-11 place-items-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-700/10 transition group-hover:bg-teal-700 group-hover:text-white">
         <Icon>{icon}</Icon>
       </span>
@@ -49,7 +49,7 @@ function UpNext({ user, counts }) {
   if (next === undefined) return <div className="h-[74px] animate-pulse rounded-2xl bg-zinc-200/60" aria-hidden="true" />;
   const [n, unit] = timeLeft(next.countdown_to);
   return (
-    <Link to="/deadlines" className="card group flex flex-wrap items-center gap-x-6 gap-y-2 p-5 transition hover:ring-teal-600/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
+    <Link to="/deadlines" className="card bg-base-100 shadow-xs ring-1 ring-base-300 group flex flex-wrap items-center gap-x-6 gap-y-2 p-5 transition hover:ring-teal-600/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-700 text-white"><Icon>{TOOLS.deadlines.icon}</Icon></span>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-zinc-500">{next.mine ? "Your next deadline" : "Next deadline"}</p>

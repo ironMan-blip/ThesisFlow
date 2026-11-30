@@ -79,10 +79,10 @@ export default function Layout() {
   if (error)
     return (
       <div className="grid min-h-dvh place-items-center p-4">
-        <div className="card max-w-sm p-6 text-center">
+        <div className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-sm p-6 text-center">
           <h1 className="font-semibold">We couldn't load your account</h1>
           <p className="mt-1 text-sm text-zinc-600">{error}</p>
-          <button onClick={() => window.location.reload()} className="btn-primary mt-4">Try again</button>
+          <button onClick={() => window.location.reload()} className="btn btn-primary mt-4">Try again</button>
         </div>
       </div>
     );
@@ -106,7 +106,7 @@ export default function Layout() {
     <div className="flex h-full flex-col">
       <div className="flex h-16 shrink-0 items-center justify-between px-5">
         <Link to="/" aria-label="ThesisFlow dashboard"><Logo /></Link>
-        <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="btn -mr-2 size-10 p-0 text-zinc-500 hover:bg-zinc-100 lg:hidden">
+        <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="btn btn-ghost btn-square -mr-2 text-zinc-500 lg:hidden">
           <Icon>{ICONS.close}</Icon>
         </button>
       </div>
@@ -126,7 +126,7 @@ export default function Layout() {
           <p className="truncate text-sm font-medium leading-tight">{user.full_name}</p>
           <p className="text-xs capitalize text-zinc-500">{user.role}</p>
         </div>
-        <button onClick={logout} aria-label="Log out" title="Log out" className="btn size-9 p-0 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+        <button onClick={logout} aria-label="Log out" title="Log out" className="btn btn-ghost btn-square size-9 text-zinc-500 hover:text-zinc-900">
           <Icon className="size-[18px]">{ICONS.logout}</Icon>
         </button>
       </div>
@@ -144,22 +144,22 @@ export default function Layout() {
       {/* Phones and tablets: top bar + slide-in drawer. Rendered only when open, so it is out of the tab order otherwise. */}
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-zinc-200 bg-white/85 px-4 backdrop-blur lg:hidden">
         <Link to="/" aria-label="ThesisFlow dashboard"><Logo /></Link>
-        <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="btn -mr-2 size-10 p-0 text-zinc-600 hover:bg-zinc-100">
+        <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="btn btn-ghost btn-square -mr-2 text-zinc-600">
           <Icon>{ICONS.menu}</Icon>
         </button>
       </header>
       {menuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-[2px] motion-safe:animate-fade-in" onClick={() => setMenuOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-xl motion-safe:animate-slide-in">{sidebar}</aside>
+          <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in" onClick={() => setMenuOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left">{sidebar}</aside>
         </div>
       )}
 
       <main id="main" className="lg:pl-64">
-        <div key={pathname} className="mx-auto max-w-5xl px-4 py-8 motion-safe:animate-rise-in sm:px-8 sm:py-10">
+        <div key={pathname} className="mx-auto max-w-5xl px-4 py-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 sm:px-8 sm:py-10">
           {user.coordinator_contact && (
             // On every page until it runs or is cancelled: the owner must get the chance to object in time.
-            <div role="alert" className="alert-error mb-6">
+            <div role="alert" className="alert alert-error alert-soft mb-6">
               <Icon className="mt-px size-4">{ICONS.alert}</Icon>
               <div className="space-y-1">
                 <p className="font-medium">The coordinator has scheduled your account for deletion on {when(user.deletion_executes_at)}.</p>

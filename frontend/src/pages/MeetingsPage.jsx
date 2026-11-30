@@ -21,7 +21,7 @@ function Attendance({ m, thesis }) {
   return (
     <ul className="flex flex-wrap gap-2" aria-label="Attendance">
       {people.map(([label, came]) => (
-        <li key={label} className={`badge ${came ? "bg-teal-50 text-teal-800 ring-teal-600/20" : "bg-zinc-50 text-zinc-500 ring-zinc-200"}`}>
+        <li key={label} className={`badge badge-sm ${came ? "badge-soft badge-primary" : "badge-soft"}`}>
           {label}: {came ? "came" : "absent"}
         </li>
       ))}
@@ -39,8 +39,8 @@ function MeetingCard({ m, data, canEdit, busy, onEdit, onRemove, onToggle }) {
         </div>
         {canEdit && (
           <div className="flex gap-2">
-            <button onClick={() => onEdit(m)} className="btn-secondary px-3 py-1.5">Edit</button>
-            <button onClick={() => onRemove(m)} className="btn-ghost-danger px-3 py-1.5">Remove</button>
+            <button onClick={() => onEdit(m)} className="btn btn-sm">Edit</button>
+            <button onClick={() => onRemove(m)} className="btn btn-ghost text-error btn-sm">Remove</button>
           </div>
         )}
       </div>
@@ -101,57 +101,57 @@ function MeetingForm({ data, meeting, saving, onSubmit, onCancel }) {
   );
 
   return (
-    <form onSubmit={submit} className="card space-y-5 p-6 lg:col-span-2">
+    <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
       <h2 className="font-semibold">{meeting ? "Edit meeting" : "Log a meeting"}</h2>
       <div className="grid grid-cols-2 gap-3">
-        <label className="label">
+        <label className="fieldset">
           Date
-          <input name="held_date" type="date" required max={todayDhaka()} defaultValue={held.slice(0, 10)} className="input" />
+          <input name="held_date" type="date" required max={todayDhaka()} defaultValue={held.slice(0, 10)} className="input w-full" />
         </label>
-        <label className="label">
+        <label className="fieldset">
           Time
-          <input name="held_time" type="time" required defaultValue={held.slice(11)} className="input" />
+          <input name="held_time" type="time" required defaultValue={held.slice(11)} className="input w-full" />
         </label>
       </div>
       <fieldset>
-        <legend className="label">Who came</legend>
+        <legend className="text-xs">Who came</legend>
         <div className="mt-1.5 space-y-1.5">
           {check("supervisor_attended", "Supervisor", meeting?.supervisor_attended ?? true)}
           {check("student_attended", "Student", meeting?.student_attended ?? true)}
           {hasCo && check("co_supervisor_attended", "Co-supervisor", meeting?.co_supervisor_attended ?? false)}
         </div>
       </fieldset>
-      <label className="label">
+      <label className="fieldset">
         Notes
         <textarea name="notes" required rows={5} maxLength={data.max_notes_chars} defaultValue={meeting?.notes}
-          placeholder="What was discussed and decided" className="input resize-y" />
+          placeholder="What was discussed and decided" className="textarea w-full resize-y" />
       </label>
       <div>
-        <span className="label">Tasks for the student</span>
+        <span className="text-xs">Tasks for the student</span>
         <ul className="mt-1.5 space-y-2">
           {tasks.map((t) => (
             <li key={t.key} className="space-y-1.5 rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200/70 ring-inset">
               <input value={t.description} onChange={(e) => patch(t.key, { description: e.target.value })}
-                maxLength={data.max_task_chars} aria-label="Task" placeholder="What to do" className="input" />
+                maxLength={data.max_task_chars} aria-label="Task" placeholder="What to do" className="input w-full" />
               <div className="flex items-center gap-2">
                 <input type="datetime-local" value={t.due} onChange={(e) => patch(t.key, { due: e.target.value })}
-                  aria-label="Task due date (optional)" className="input" />
+                  aria-label="Task due date (optional)" className="input w-full" />
                 <button type="button" onClick={() => setTasks((ts) => ts.filter((x) => x.key !== t.key))}
-                  className="btn-ghost-danger shrink-0 px-3 py-1.5">Remove</button>
+                  className="btn btn-ghost text-error shrink-0 btn-sm">Remove</button>
               </div>
             </li>
           ))}
         </ul>
         {tasks.length < data.max_tasks && (
-          <button type="button" className="btn-secondary mt-2 px-3 py-1.5"
+          <button type="button" className="btn mt-2 btn-sm"
             onClick={() => setTasks((ts) => [...ts, { key: `n${nextKey.current++}`, id: null, description: "", due: "" }])}>
             Add a task
           </button>
         )}
       </div>
       <div className="flex gap-2">
-        {meeting && <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>}
-        <button disabled={saving} className="btn-primary flex-1">{saving ? "Saving…" : meeting ? "Save changes" : "Log meeting"}</button>
+        {meeting && <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>}
+        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : meeting ? "Save changes" : "Log meeting"}</button>
       </div>
     </form>
   );
@@ -238,9 +238,9 @@ export default function MeetingsPage() {
 
       {!isStudent && theses?.length > 0 && (
         <div className="max-w-md space-y-2">
-          <label className="label block">
+          <label className="fieldset">
             Thesis
-            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="input">
+            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
               {theses.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.code ?? "No thesis ID yet"} · {t.group_name ?? "Unnamed group"}{t.status !== "active" ? ` (${t.status === "dropped" ? "archived" : t.status})` : ""}
@@ -259,14 +259,14 @@ export default function MeetingsPage() {
       {data?.log_block && <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 ring-1 ring-zinc-200/70 ring-inset">{data.log_block}.</p>}
 
       {noTheses ? (
-        <section className="card"><EmptyState icon={TOOLS.meetings.icon} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.meetings.icon} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-5">
           {canEdit && (
             <MeetingForm key={`${editing?.id ?? "new"}-${formKey}`} data={data} meeting={editing} saving={busy === "save"}
               onSubmit={save} onCancel={() => setEditing(null)} />
           )}
-          <section className={`card ${canEdit ? "lg:col-span-3" : "lg:col-span-5"}`}>
+          <section className={`card bg-base-100 shadow-xs ring-1 ring-base-300 ${canEdit ? "lg:col-span-3" : "lg:col-span-5"}`}>
             <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
               <h2 className="font-semibold">Meeting log</h2>
               {data?.meetings.length > 0 && <span className="text-sm tabular-nums text-zinc-500">{data.meetings.length} total</span>}

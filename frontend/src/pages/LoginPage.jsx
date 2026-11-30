@@ -82,7 +82,7 @@ export default function LoginPage() {
       <div className="flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-teal-50),transparent_60%)] p-4 py-10 lg:bg-none lg:bg-white">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center lg:hidden"><Logo /></div>
-        <form onSubmit={submit} className="card space-y-5 p-7 lg:p-0 lg:shadow-none lg:ring-0">
+        <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-7 lg:p-0 lg:shadow-none lg:ring-0">
           <div>
             <h1 className="text-xl font-semibold lg:text-2xl">{registering ? "Create an account" : "Welcome back"}</h1>
             <p className="mt-1 text-sm text-zinc-600">{registering ? "Register with your 8-digit university ID." : "Log in with your 8-digit university ID."}</p>
@@ -90,43 +90,41 @@ export default function LoginPage() {
           {registering && roleRule && (
             <>
               <fieldset>
-                <legend className="label">I am a</legend>
-                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <legend className="text-xs">I am a</legend>
+                <div className="join mt-1.5 grid grid-cols-2">
                   {options.roles.map(({ role: r }) => (
-                    <label key={r} className={`btn cursor-pointer capitalize ring-1 ${role === r ? "bg-teal-50 text-teal-800 ring-teal-600" : "bg-white text-zinc-700 ring-zinc-300"}`}>
-                      <input type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} className="sr-only" />
-                      {r}
-                    </label>
+                    <input key={r} type="radio" name="role" value={r} aria-label={r} checked={role === r} onChange={() => setRole(r)}
+                      className="join-item btn capitalize checked:btn-primary" />
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-zinc-500">New accounts need coordinator approval within {options.review_hours} hours before you can log in.</p>
               </fieldset>
-              <label className="label">
+              <label className="fieldset">
                 Full name
-                <input required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="input" />
+                <input required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="input w-full" />
               </label>
               {roleRule.needs_initials && (
-                <label className="label">
+                <label className="fieldset">
                   Initials
                   <input required maxLength={options.max_initials} placeholder="ABC" value={initials}
-                    onChange={(e) => setInitials(e.target.value)} className="input uppercase" />
+                    onChange={(e) => setInitials(e.target.value)} className="input w-full uppercase" />
                 </label>
               )}
-              <label className="label">
+              <label className="fieldset">
                 Email
                 <input type="email" required autoComplete="email" placeholder={`you@${roleRule.email_domain}`} value={email}
-                  onChange={(e) => setEmail(e.target.value)} className="input" />
+                  onChange={(e) => setEmail(e.target.value)} className="input w-full" />
               </label>
             </>
           )}
-          <label className="label">
+          <label className="fieldset">
             ID number
             <input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8} title="Exactly 8 digits" autoComplete="username"
-              placeholder="12345678" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className="input" />
+              placeholder="12345678" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className="input w-full" />
           </label>
           <div>
             <div className="flex items-center justify-between">
-              <label htmlFor="password" className="label">Password</label>
+              <label htmlFor="password" className="text-xs">Password</label>
               <button type="button" onClick={() => setShowPassword((s) => !s)} aria-controls="password"
                 className="text-xs font-medium text-teal-700 hover:underline">
                 {showPassword ? "Hide" : "Show"}
@@ -135,11 +133,11 @@ export default function LoginPage() {
             <input id="password" type={showPassword ? "text" : "password"} required
               minLength={registering ? options?.min_password : undefined} maxLength={registering ? options?.max_password : undefined}
               autoComplete={registering ? "new-password" : "current-password"} value={password}
-              onChange={(e) => setPassword(e.target.value)} aria-describedby={registering ? "password-hint" : undefined} className="input" />
+              onChange={(e) => setPassword(e.target.value)} aria-describedby={registering ? "password-hint" : undefined} className="input mt-1.5 w-full" />
             {registering && <p id="password-hint" className="mt-1 text-xs text-zinc-500">{options?.password_hint}</p>}
           </div>
           <Alerts error={error} notice={notice} />
-          <button disabled={loading || (registering && !roleRule)} className="btn-primary w-full py-2.5">
+          <button disabled={loading || (registering && !roleRule)} className="btn btn-primary w-full py-2.5">
             {loading ? "Please wait…" : registering ? "Register" : "Log in"}
           </button>
           <p className="text-center text-sm text-zinc-600">

@@ -7,11 +7,11 @@ import SemesterSetup from "./SemesterSetup";
 
 // status -> [label, badge tone, timeline dot]
 const STATUS = {
-  not_set: ["Not set", "bg-zinc-50 text-zinc-600 ring-zinc-200", "bg-zinc-300"],
-  upcoming: ["Not open yet", "bg-zinc-50 text-zinc-600 ring-zinc-200", "bg-zinc-300"], // P1 registration only
-  open: ["Open", "bg-teal-50 text-teal-800 ring-teal-600/20", "bg-teal-600"],
-  grace: ["Grace time", "bg-amber-50 text-amber-800 ring-amber-600/20", "bg-amber-500"],
-  closed: ["Closed", "bg-zinc-100 text-zinc-700 ring-zinc-300", "bg-zinc-400"],
+  not_set: ["Not set", "badge-soft", "bg-zinc-300"],
+  upcoming: ["Not open yet", "badge-soft", "bg-zinc-300"], // P1 registration only
+  open: ["Open", "badge-soft badge-primary", "bg-teal-600"],
+  grace: ["Grace time", "badge-soft badge-warning", "bg-amber-500"],
+  closed: ["Closed", "badge-soft", "bg-zinc-400"],
 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -111,14 +111,14 @@ export default function DeadlinePage() {
   const deadlines = (
     <>
       {data?.can_edit && (
-        <section className="card flex flex-wrap items-end justify-between gap-4 p-6">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 flex flex-wrap items-end justify-between gap-4 p-6">
           <p className="max-w-prose text-sm text-zinc-600">
             Each semester has its own P1 registration and deadlines. Groups work to the deadlines of the semester they registered for P1
             in, or moved into their phase in, even after the next semester starts.
           </p>
-          <label className="label">
+          <label className="fieldset">
             Deadlines for
-            <select value={data.semester_id ?? ""} onChange={(e) => setSemesterId(Number(e.target.value))} className="input">
+            <select value={data.semester_id ?? ""} onChange={(e) => setSemesterId(Number(e.target.value))} className="select w-full">
               {data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}{s.id === data.current_semester_id ? " (current)" : ""}</option>)}
             </select>
           </label>
@@ -126,10 +126,10 @@ export default function DeadlinePage() {
       )}
 
       {data && (data.can_edit || data.registration_closes_at) && (
-        <section className="card p-6">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">P1 registration</h2>
-            <span className={`badge ${STATUS[data.registration_status][1]}`}>{STATUS[data.registration_status][0]}</span>
+            <span className={`badge badge-sm ${STATUS[data.registration_status][1]}`}>{STATUS[data.registration_status][0]}</span>
           </div>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
             <div><dt className="text-zinc-500">Opens</dt><dd className="font-medium">{data.registration_opens_at ? when(data.registration_opens_at) : "Not set"}</dd></div>
@@ -137,15 +137,15 @@ export default function DeadlinePage() {
           </dl>
           {data.can_edit && (
             <form key={data.semester_id} onSubmit={saveRegistration} className="mt-5 grid items-end gap-3 border-t border-zinc-100 pt-5 sm:grid-cols-3">
-              <label className="label">
+              <label className="fieldset">
                 Opens (Dhaka)
-                <input name="opens_local" type="datetime-local" required defaultValue={data.registration_opens_local ?? ""} className="input" />
+                <input name="opens_local" type="datetime-local" required defaultValue={data.registration_opens_local ?? ""} className="input w-full" />
               </label>
-              <label className="label">
+              <label className="fieldset">
                 Closes (Dhaka)
-                <input name="closes_local" type="datetime-local" required defaultValue={data.registration_closes_local ?? ""} className="input" />
+                <input name="closes_local" type="datetime-local" required defaultValue={data.registration_closes_local ?? ""} className="input w-full" />
               </label>
-              <button disabled={saving === "registration"} className="btn-primary sm:justify-self-end">
+              <button disabled={saving === "registration"} className="btn btn-primary sm:justify-self-end">
                 {saving === "registration" ? "Saving…" : "Save registration"}
               </button>
               <p className="text-sm text-zinc-500 sm:col-span-3">P1 can only be due after registration closes.</p>
@@ -161,14 +161,14 @@ export default function DeadlinePage() {
           {data.milestones.map((m) => {
             const [label, tone, dot] = STATUS[m.status];
             return (
-              <li key={`${data.semester_id}-${m.phase}`} className={`card relative p-6 ${m.mine ? "ring-2 ring-teal-600/40" : ""}`}>
+              <li key={`${data.semester_id}-${m.phase}`} className={`card bg-base-100 shadow-xs relative p-6 ${m.mine ? "ring-2 ring-teal-600/40" : "ring-1 ring-base-300"}`}>
                 <span className={`absolute -left-[31px] top-8 size-3 rounded-full ring-4 ring-zinc-50 ${dot}`} aria-hidden="true" />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg font-semibold">{m.phase}</h2>
-                    <span className={`badge ${tone}`}>{label}</span>
-                    {m.semester_name && <span className="badge bg-zinc-100 text-zinc-700 ring-zinc-300">For {m.semester_name}</span>}
-                    {m.mine && <span className="badge bg-teal-700 text-white ring-teal-700">Your phase</span>}
+                    <span className={`badge badge-sm ${tone}`}>{label}</span>
+                    {m.semester_name && <span className="badge badge-sm badge-soft">For {m.semester_name}</span>}
+                    {m.mine && <span className="badge badge-sm badge-primary">Your phase</span>}
                   </div>
                   {m.countdown_to && (
                     <div className="flex items-center gap-3 text-sm text-zinc-600">
@@ -202,23 +202,23 @@ export default function DeadlinePage() {
 
                 {data.can_edit && (
                   <form onSubmit={(e) => save(e, m.phase)} className="mt-5 grid items-end gap-3 border-t border-zinc-100 pt-5 sm:grid-cols-4">
-                    <label className="label">
+                    <label className="fieldset">
                       Due date
-                      <input name="due_date" type="date" required defaultValue={m.due_date ?? ""} className="input" />
+                      <input name="due_date" type="date" required defaultValue={m.due_date ?? ""} className="input w-full" />
                     </label>
-                    <label className="label">
+                    <label className="fieldset">
                       Due time (Dhaka)
-                      <input name="due_time" type="time" required defaultValue={m.due_time} className="input" />
+                      <input name="due_time" type="time" required defaultValue={m.due_time} className="input w-full" />
                     </label>
-                    <label className="label">
+                    <label className="fieldset">
                       Grace (days)
-                      <input name="grace_days" type="number" min={0} max={data.max_grace_days} required defaultValue={m.grace_days} className="input" />
+                      <input name="grace_days" type="number" min={0} max={data.max_grace_days} required defaultValue={m.grace_days} className="input w-full" />
                     </label>
-                    <label className="label">
+                    <label className="fieldset">
                       Penalty (%/day)
-                      <input name="penalty_per_day" type="number" min={0} max={data.max_penalty_per_day} required defaultValue={m.penalty_per_day} className="input" />
+                      <input name="penalty_per_day" type="number" min={0} max={data.max_penalty_per_day} required defaultValue={m.penalty_per_day} className="input w-full" />
                     </label>
-                    <button disabled={saving === m.phase} className="btn-primary sm:col-span-4 sm:justify-self-end">
+                    <button disabled={saving === m.phase} className="btn btn-primary sm:col-span-4 sm:justify-self-end">
                       {saving === m.phase ? "Saving…" : `Save ${m.phase}`}
                     </button>
                   </form>

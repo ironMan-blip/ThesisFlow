@@ -47,7 +47,7 @@ export default function AccountsPage() {
 
       <Alerts error={deleting ? null : error} notice={notice} floating onDismiss={clear} />
 
-      <section className="card overflow-hidden">
+      <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-6">
           <div role="tablist" aria-label="Account type" className="inline-flex rounded-lg bg-zinc-100 p-1">
             {Object.entries(TABS).map(([r, t]) => (
@@ -60,7 +60,7 @@ export default function AccountsPage() {
           <div className="relative w-full sm:w-64">
             <Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400">{ICONS.search}</Icon>
             <input type="search" inputMode="numeric" aria-label="Search by ID" placeholder="Search by ID"
-              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="input mt-0 pl-9" />
+              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="input w-full pl-9" />
           </div>
         </div>
 
@@ -78,7 +78,7 @@ export default function AccountsPage() {
                   {a.deletion_pending && <> · <span className="font-medium text-amber-700">deletes on {when(a.deletion_executes_at)}</span></>}
                 </Person>
                 {!a.deletion_pending && (
-                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className="btn-ghost-danger px-3 py-1.5">Delete</button>
+                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className="btn btn-ghost text-error btn-sm">Delete</button>
                 )}
               </li>
             ))}

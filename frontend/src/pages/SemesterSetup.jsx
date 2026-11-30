@@ -107,12 +107,12 @@ export default function SemesterSetup({ action, onCreated, children }) {
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : (
         <>
-          <section className="card p-6">
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 pb-5">
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="text-xl font-semibold">{current.name}</h2>
-                  <span className="badge bg-teal-50 text-teal-800 ring-teal-600/20">Active semester</span>
+                  <span className="badge badge-sm badge-soft badge-primary">Active semester</span>
                 </div>
                 {/* P1 registration dates are shown and edited in the P1 registration card below. */}
                 <p className="mt-1 text-sm text-zinc-500">Started {when(current.started_at)}</p>
@@ -122,7 +122,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
                   type="button"
                   onClick={() => setAllSteps(true)}
                   disabled={busy === "bulk-steps"}
-                  className="btn-secondary px-3 py-1.5"
+                  className="btn btn-sm"
                 >
                   Open all steps
                 </button>
@@ -130,7 +130,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
                   type="button"
                   onClick={() => setAllSteps(false)}
                   disabled={busy === "bulk-steps"}
-                  className="btn-ghost-danger px-3 py-1.5"
+                  className="btn btn-ghost text-error btn-sm"
                 >
                   Close all steps
                 </button>
@@ -146,10 +146,10 @@ export default function SemesterSetup({ action, onCreated, children }) {
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-zinc-900">{step.label}</span>
                         <span
-                          className={`badge ${
+                          className={`badge badge-sm ${
                             step.is_open
-                              ? "bg-teal-50 text-teal-800 ring-teal-600/20"
-                              : "bg-zinc-100 text-zinc-700 ring-zinc-300"
+                              ? "badge-soft badge-primary"
+                              : "badge-soft"
                           }`}
                         >
                           {step.is_open ? "Open" : "Closed"}
@@ -161,7 +161,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
                       type="button"
                       onClick={() => toggleStep(step)}
                       disabled={busy === `step-${step.key}`}
-                      className={step.is_open ? "btn-secondary px-3.5 py-1.5" : "btn-primary px-3.5 py-1.5"}
+                      className={`btn btn-sm ${step.is_open ? "" : "btn-primary"}`}
                     >
                       {busy === `step-${step.key}`
                         ? "Saving…"
@@ -177,7 +177,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
 
           {children}
 
-          <form onSubmit={handleCreateSubmit} className="card space-y-5 p-6">
+          <form onSubmit={handleCreateSubmit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
             <div>
               <h2 className="text-lg font-semibold">Create new semester</h2>
               <p className="mt-1 text-sm text-zinc-600">
@@ -186,28 +186,28 @@ export default function SemesterSetup({ action, onCreated, children }) {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <label className="label">
+              <label className="fieldset">
                 Semester name
                 <input
                   name="name"
                   required
                   maxLength={80}
                   placeholder="e.g. Spring 2027"
-                  className="input"
+                  className="input w-full"
                 />
               </label>
-              <label className="label">
+              <label className="fieldset">
                 P1 registration opens (Dhaka, optional)
-                <input name="registration_opens_local" type="datetime-local" className="input" />
+                <input name="registration_opens_local" type="datetime-local" className="input w-full" />
               </label>
-              <label className="label">
+              <label className="fieldset">
                 P1 registration closes (Dhaka, optional)
-                <input name="registration_closes_local" type="datetime-local" className="input" />
+                <input name="registration_closes_local" type="datetime-local" className="input w-full" />
               </label>
             </div>
 
             <div>
-              <span className="label">Initial open steps</span>
+              <span className="text-xs">Initial open steps</span>
               <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
                 {DEFAULT_STEPS.map((s) => (
                   <label
@@ -234,14 +234,14 @@ export default function SemesterSetup({ action, onCreated, children }) {
             </p>
 
             <div className="flex justify-end">
-              <button disabled={busy === "create"} className="btn-primary">
+              <button disabled={busy === "create"} className="btn btn-primary">
                 {busy === "create" ? "Creating…" : "Create semester"}
               </button>
             </div>
           </form>
 
           {history.length > 1 && (
-            <section className="card overflow-hidden">
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
               <div className="border-b border-zinc-200 px-6 py-4">
                 <h2 className="font-semibold">Previous semesters</h2>
               </div>

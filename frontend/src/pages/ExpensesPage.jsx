@@ -11,9 +11,9 @@ const todayDhaka = () => toDhakaInput(new Date().toISOString()).slice(0, 10);
 // "2026-11-28" is a Dhaka date; show it as one whatever the browser's zone.
 const day = (d) => new Date(`${d}T00:00:00+06:00`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "Asia/Dhaka" });
 const STATUS = {
-  pending: ["Waiting", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  approved: ["Approved", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  rejected: ["Rejected", "bg-red-50 text-red-800 ring-red-600/20"],
+  pending: ["Waiting", "badge-soft badge-warning"],
+  approved: ["Approved", "badge-soft badge-primary"],
+  rejected: ["Rejected", "badge-soft badge-error"],
 };
 
 function ExpenseRow({ x, busy, onEdit, onRemove, onReceipt, onApprove, onReject }) {
@@ -24,8 +24,8 @@ function ExpenseRow({ x, busy, onEdit, onRemove, onReceipt, onApprove, onReject 
         <div className="min-w-0 space-y-1.5">
           <p className="flex flex-wrap items-center gap-2 font-medium">
             <span className="break-words">{x.description}</span>
-            <span className="badge bg-zinc-50 font-normal text-zinc-600 ring-zinc-200">{x.category_label}</span>
-            <span className={`badge ${tone}`}>{label}</span>
+            <span className="badge badge-sm badge-soft font-normal">{x.category_label}</span>
+            <span className={`badge badge-sm ${tone}`}>{label}</span>
           </p>
           <p className="text-sm text-zinc-500">
             {day(x.spent_on)} · {x.submitted_by ? personName(x.submitted_by) : "Former member"}
@@ -42,8 +42,8 @@ function ExpenseRow({ x, busy, onEdit, onRemove, onReceipt, onApprove, onReject 
       </div>
       {(x.can_edit || x.can_delete || x.can_decide) && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {x.can_edit && <button onClick={() => onEdit(x)} className="btn-secondary px-3 py-1.5">Edit</button>}
-          {x.can_delete && <button onClick={() => onRemove(x)} disabled={busy === `del-${x.id}`} className="btn-ghost-danger px-3 py-1.5">Delete</button>}
+          {x.can_edit && <button onClick={() => onEdit(x)} className="btn btn-sm">Edit</button>}
+          {x.can_delete && <button onClick={() => onRemove(x)} disabled={busy === `del-${x.id}`} className="btn btn-ghost text-error btn-sm">Delete</button>}
           {x.can_decide && <DecideButtons busy={busy === `d-${x.id}`} onReject={() => onReject(x)} onApprove={() => onApprove(x)} />}
         </div>
       )}
@@ -62,38 +62,38 @@ function ExpenseForm({ data, expense, saving, onSubmit, onCancel, onError }) {
     onSubmit(body);
   };
   return (
-    <form onSubmit={submit} className="card space-y-5 p-6 lg:col-span-2">
+    <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
       <h2 className="font-semibold">{expense ? "Edit expense" : "Add an expense"}</h2>
-      <label className="label">
+      <label className="fieldset">
         Category
-        <select name="category" defaultValue={expense?.category ?? data.categories[0].value} className="input">
+        <select name="category" defaultValue={expense?.category ?? data.categories[0].value} className="select w-full">
           {data.categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </select>
       </label>
-      <label className="label">
+      <label className="fieldset">
         What was it for?
-        <input name="description" required maxLength={200} defaultValue={expense?.description} placeholder="e.g. 20 hours of GPU time" className="input" />
+        <input name="description" required maxLength={200} defaultValue={expense?.description} placeholder="e.g. 20 hours of GPU time" className="input w-full" />
       </label>
       <div className="grid grid-cols-2 gap-3">
-        <label className="label">
+        <label className="fieldset">
           Amount (BDT)
-          <input name="amount" type="number" required min={1} max={data.max_amount} step={1} defaultValue={expense?.amount} className="input" />
+          <input name="amount" type="number" required min={1} max={data.max_amount} step={1} defaultValue={expense?.amount} className="input w-full" />
         </label>
-        <label className="label">
+        <label className="fieldset">
           Date
-          <input name="spent_on" type="date" required max={todayDhaka()} defaultValue={expense?.spent_on ?? todayDhaka()} className="input" />
+          <input name="spent_on" type="date" required max={todayDhaka()} defaultValue={expense?.spent_on ?? todayDhaka()} className="input w-full" />
         </label>
       </div>
-      <label className="label">
+      <label className="fieldset">
         Receipt (optional)
-        <input name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" className="input" />
+        <input name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" className="file-input w-full" />
         <span className="mt-1 block text-xs font-normal text-zinc-500">
           PDF, PNG or JPG, up to {data.max_receipt_mb} MB.{expense?.has_receipt && ` Leave it empty to keep ${expense.receipt_name}.`}
         </span>
       </label>
       <div className="flex gap-2">
-        {expense && <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>}
-        <button disabled={saving} className="btn-primary flex-1">{saving ? "Saving…" : expense ? "Save changes" : "Add expense"}</button>
+        {expense && <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>}
+        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : expense ? "Save changes" : "Add expense"}</button>
       </div>
     </form>
   );
@@ -110,19 +110,20 @@ function RejectDialog({ expense, busy, onCancel, onSubmit }) {
     } else ref.current.close();
   }, [expense]);
   return (
-    <dialog ref={ref} onClose={onCancel} aria-labelledby="reject-title" className="card m-auto w-full max-w-md p-6 backdrop:bg-zinc-900/40">
+    <dialog ref={ref} onClose={onCancel} aria-labelledby="reject-title" className="modal"><div className="modal-box max-w-md">
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(note.trim()); }} className="space-y-4">
         <h2 id="reject-title" className="font-semibold">Reject this expense?</h2>
         {expense && <p className="text-sm text-zinc-600">{expense.description} ({taka(expense.amount)}). The group sees your reason and cannot change a rejected expense.</p>}
-        <label className="label">
+        <label className="fieldset">
           Reason
-          <textarea required maxLength={300} rows={4} value={note} onChange={(e) => setNote(e.target.value)} className="input resize-y" />
+          <textarea required maxLength={300} rows={4} value={note} onChange={(e) => setNote(e.target.value)} className="textarea w-full resize-y" />
         </label>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="btn-secondary">Cancel</button>
-          <button disabled={busy || !note.trim()} className="btn-danger">{busy ? "Saving…" : "Reject"}</button>
+          <button type="button" onClick={onCancel} className="btn">Cancel</button>
+          <button disabled={busy || !note.trim()} className="btn btn-error">{busy ? "Saving…" : "Reject"}</button>
         </div>
       </form>
+      </div>
     </dialog>
   );
 }
@@ -241,9 +242,9 @@ export default function ExpensesPage() {
 
       {!isStudent && theses?.length > 0 && (
         <div className="max-w-md space-y-2">
-          <label className="label block">
+          <label className="fieldset">
             Thesis
-            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="input">
+            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
               {theses.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.code ?? "No thesis ID yet"} · {t.group_name ?? "Unnamed group"}{t.status !== "active" ? ` (${t.status === "dropped" ? "archived" : t.status})` : ""}
@@ -261,19 +262,19 @@ export default function ExpensesPage() {
       {data?.thesis && data.block && <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 ring-1 ring-zinc-200/70 ring-inset">{data.block}.</p>}
 
       {noTheses ? (
-        <section className="card"><EmptyState icon={TOOLS.expenses.icon} title="No theses yet">Thesis groups appear here once they are registered for P1.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.expenses.icon} title="No theses yet">Thesis groups appear here once they are registered for P1.</EmptyState></section>
       ) : data && !data.thesis ? (
-        <section className="card"><EmptyState icon={TOOLS.expenses.icon} title="No expenses yet">{data.block}.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.expenses.icon} title="No expenses yet">{data.block}.</EmptyState></section>
       ) : (
         <>
           {data?.budget && (
-            <section className="card space-y-4 p-6">
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-4 p-6">
               <h2 className="font-semibold">Budget</h2>
               <BudgetBar summary={data.budget} />
               {data.budget.by_category.length > 0 && (
                 <ul className="flex flex-wrap gap-2" aria-label="Spent by category">
                   {data.budget.by_category.map((c) => (
-                    <li key={c.category} className="badge bg-zinc-50 tabular-nums text-zinc-700 ring-zinc-200">{c.label}: {taka(c.approved + c.pending)}</li>
+                    <li key={c.category} className="badge badge-sm badge-soft tabular-nums">{c.label}: {taka(c.approved + c.pending)}</li>
                   ))}
                 </ul>
               )}
@@ -285,13 +286,13 @@ export default function ExpensesPage() {
               <ExpenseForm key={`${editing?.id ?? "new"}-${formKey}`} data={data} expense={editing} saving={busy === "save"}
                 onSubmit={save} onCancel={() => setEditing(null)} onError={setError} />
             )}
-            <section className={`card ${canAdd ? "lg:col-span-3" : "lg:col-span-5"}`}>
+            <section className={`card bg-base-100 shadow-xs ring-1 ring-base-300 ${canAdd ? "lg:col-span-3" : "lg:col-span-5"}`}>
               <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
                 <h2 className="font-semibold">Expenses</h2>
                 <div className="flex items-center gap-3">
                   {data?.expenses.length > 0 && <span className="text-sm tabular-nums text-zinc-500">{data.expenses.length} total</span>}
                   {data?.expenses.length > 0 && (
-                    <button onClick={exportCsv} disabled={busy === "export"} className="btn-secondary px-3 py-1.5">Export cost summary</button>
+                    <button onClick={exportCsv} disabled={busy === "export"} className="btn btn-sm">Export cost summary</button>
                   )}
                 </div>
               </div>

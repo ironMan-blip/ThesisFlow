@@ -34,7 +34,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
 
       <Alerts error={error} notice={notice} floating onDismiss={clear} />
 
-      <section className="card overflow-hidden">
+      <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
         {!requests ? (
           <Skeleton />
         ) : requests.length === 0 ? (
@@ -52,7 +52,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
                     {details?.(r, setError)}
                   </div>
                   {executesAt?.(r) ? (
-                    <button onClick={() => decide(r, false)} disabled={busy === r.id} className="btn-secondary px-3 py-1.5">
+                    <button onClick={() => decide(r, false)} disabled={busy === r.id} className="btn btn-sm">
                       {busy === r.id ? "Saving…" : "Cancel deletion"}
                     </button>
                   ) : (
