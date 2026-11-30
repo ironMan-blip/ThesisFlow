@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api, download } from "../api/client";
 import { Alerts, DecideButtons, EmptyState, GroupName, ICONS, PageHeader, Person, Skeleton, ThesisBadge, VersionInfo } from "../components/ui";
+import { Review, ReviewBadge } from "../components/Review";
 import { memberNames, personName, when } from "../format";
 import { useAction } from "../useAction";
 
@@ -10,7 +11,7 @@ const fullName = (p) => (p ? personName(p) : "Account deleted");
 function Requests({ requests, decide, busy }) {
   if (!requests.length) return null;
   return (
-    <section className="card">
+    <section className="card bg-base-100 shadow-xs ring-1 ring-base-300">
       <p className="border-b border-zinc-200 px-4 py-3 text-sm font-medium tabular-nums text-zinc-700 sm:px-6">
         {requests.length} supervision {requests.length === 1 ? "request" : "requests"}
       </p>
@@ -89,6 +90,7 @@ export default function ThesesPage() {
         intro="Supervision requests, and every thesis you supervise or co-supervise."
         help={[
           "Every proposal version is kept: nobody can delete one.",
+          "Review the latest version: comment on its sections, and as supervisor approve it, ask for changes or reject it.",
           "A group can change its title and abstract once, and only if you, the supervisor, accept within 3 days.",
           "After the P3 submission you can defer a thesis: once means P3 again next semester, twice freezes the student.",
         ]}
@@ -101,21 +103,21 @@ export default function ThesesPage() {
       {!theses ? (
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : !theses.length ? (
-        <section className="card"><EmptyState icon={ICONS.file} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={ICONS.file} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
       ) : (
         <ul className="space-y-4">
           {theses.map((t) => (
-            <li key={t.id} className="card p-6">
+            <li key={t.id} className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-semibold tabular-nums">{t.code ?? "No thesis ID yet"}</h2>
                   <ThesisBadge status={t.status} />
-                  {t.deferrals > 0 && <span className="badge bg-amber-50 text-amber-800 ring-amber-600/20">Deferred {t.deferrals}x</span>}
-                  {t.defer_pending && <span className="badge bg-red-50 text-red-800 ring-red-600/20">Deferral at semester end</span>}
+                  {t.deferrals > 0 && <span className="badge badge-sm badge-soft badge-warning">Deferred {t.deferrals}x</span>}
+                  {t.defer_pending && <span className="badge badge-sm badge-soft badge-error">Deferral at semester end</span>}
                 </div>
                 {t.can_defer && (
                   <button onClick={() => defer(t, !t.defer_pending)} disabled={busy === `defer-${t.id}`}
-                    className={t.defer_pending ? "btn-secondary px-3 py-1.5" : "btn-ghost-danger px-3 py-1.5"}>
+                    className={`btn btn-sm ${t.defer_pending ? "" : "btn-ghost text-error"}`}>
                     {t.defer_pending ? "Undo defer" : "Defer thesis"}
                   </button>
                 )}
@@ -146,9 +148,12 @@ export default function ThesesPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                       <VersionInfo v={v} />
                       <div className="flex flex-wrap items-center gap-2">
-                        <button onClick={() => get(v)} className="btn-secondary px-3 py-1.5">Download</button>
+                        <ReviewBadge status={v.review_status} />
+                        <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                       </div>
                       </div>
+                      <Review v={v} open={t.review_open} target={t.review_version_id} reviewer supervisor={t.is_supervisor} maxChars={t.max_feedback_chars}
+                        run={run} busy={busy} reload={load} />
                     </li>
                   ))}
                 </ul>

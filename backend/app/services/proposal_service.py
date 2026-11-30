@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -10,26 +9,27 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session
 
-from app import virus_scan
+from app import rate_limit, virus_scan
 from app.config import settings
 from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
 from app.models.user import User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
-from app.services import progress_service, semester_service, thesis_service
+from app.services import progress_service, review_service, semester_service, thesis_service
 
 CHUNK = 1024 * 1024
 # Content a PDF viewer could run or hand to the OS: scripts, launch actions, attached files, XFA forms.
-ACTIVE_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/EmbeddedFile", "/XFA", "/RichMedia"}
+# /EF holds a file spec's embedded file (e.g. in a FileAttachment annotation); /3DD a 3D model, which can carry scripts.
+ACTIVE_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/EmbeddedFile", "/EF", "/XFA", "/RichMedia", "/3DD"}
 # /GoToR opens another file: a UNC path (\\host\share) makes Windows send the reader's login hash to that host.
 # Sound, Movie and Rendition play embedded media, more parser surface in the reader for no proposal content.
 ACTIVE_ACTIONS = {
     "/JavaScript", "/Launch", "/ImportData", "/GoToE", "/GoToR", "/RichMediaExecute", "/SubmitForm",
     "/Sound", "/Movie", "/Rendition",
 }
-# Annotations that hold or play media.
-MEDIA_ANNOTATIONS = {"/Sound", "/Movie", "/Screen"}
+# Annotations that hold or play media, attached files or 3D models.
+MEDIA_ANNOTATIONS = {"/Sound", "/Movie", "/Screen", "/FileAttachment", "/3D"}
 LINK_SCHEMES = ("http://", "https://", "mailto:")
 # Bounds the object walk, so a crafted file with millions of tiny objects can't tie up a worker.
 MAX_PDF_OBJECTS = 200_000
@@ -63,7 +63,8 @@ def _upload_block(
     if thesis.status == ThesisStatus.pending:
         return "Your supervisor has not accepted your thesis group yet", s
     if thesis.status != ThesisStatus.active or (user.phase == Phase.P1 and not thesis.p1_registered):
-        if progress_service.registration_open(db) or progress_service.registration_upcoming(db):
+        window = progress_service.registration_window(db)
+        if window and datetime.now(timezone.utc) <= window[1]:  # open now, or opens later this semester
             return "Register your group for P1 on the Thesis page first", s
         return "Your group isn't registered for P1, and P1 registration is closed, so wait for next semester", s
     if s.template is None:
@@ -82,6 +83,7 @@ def get_mine(db: Session, user: User) -> ProposalOut:
     thesis = user.thesis
     latest = thesis.title_changes[0] if thesis and thesis.title_changes else None
     title_block = _title_change_block(db, thesis) if thesis else None
+    review_open, review_version_id = review_service.review_state(db, thesis) if thesis else (False, None)
     return ProposalOut(
         versions=thesis.versions if thesis else [],
         thesis_code=thesis and thesis.code,
@@ -93,6 +95,8 @@ def get_mine(db: Session, user: User) -> ProposalOut:
         title_change=latest and TitleChangeOut.model_validate(latest),
         can_request_title_change=thesis is not None and title_block is None,
         title_change_block=title_block,
+        review_open=review_open,
+        review_version_id=review_version_id,
     )
 
 
@@ -104,6 +108,23 @@ def _clean(title: str, abstract: str) -> tuple[str, str]:
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Abstract must be 1 to {MAX_ABSTRACT_CHARS} characters")
     return title, abstract
+
+
+def _require_visible(title: str, abstract: str) -> None:
+    # Only where a title is set (first upload, title change). Later uploads must match the saved title exactly,
+    # so one saved before this rule still uploads, and the group can change it to a clean one.
+    for name, text, extra in (("Title", title, ""), ("Abstract", abstract, "\n\t")):
+        if not _visible(text, extra):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{name} must contain letters or digits and no hidden or control characters",
+            )
+
+
+def _visible(text: str, extra: str) -> bool:
+    # strip() keeps zero-width and control characters, so "​" alone would pass as a title. Same rule as
+    # sign-up names: ZWNJ/ZWJ are allowed (Bengali text needs them); extra is what else may appear (abstract line breaks).
+    return any(c.isalnum() for c in text) and all(c.isprintable() or c in "‌‍" + extra for c in text)
 
 
 def _check_title(thesis: Thesis | None, title: str, abstract: str) -> None:
@@ -242,8 +263,8 @@ def _check_pdf(path: Path) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be a PDF") from None
 
 
-def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
-    """Stream the upload to disk. Rejects non-PDF and oversized files. Returns name, size and sha256."""
+def _save_pdf(file: UploadFile) -> tuple[str, int]:
+    """Stream the upload to disk. Rejects non-PDF and oversized files. Returns the stored name and size."""
     max_bytes = settings.max_upload_mb * 1024 * 1024
     head = file.file.read(5)
     if head != b"%PDF-":
@@ -251,7 +272,6 @@ def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
     stored = f"{uuid.uuid4().hex}.pdf"
     path = _upload_dir() / stored
     size = len(head)
-    digest = hashlib.sha256(head)
     try:
         with path.open("wb") as out:
             out.write(head)
@@ -262,14 +282,12 @@ def _save_pdf(file: UploadFile) -> tuple[str, int, str]:
                         status.HTTP_413_CONTENT_TOO_LARGE, f"File is larger than {settings.max_upload_mb} MB"
                     )
                 out.write(chunk)
-                digest.update(chunk)
         _scan(path)  # before parsing, so pypdf never reads a known-bad file
         _check_pdf(path)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    # sha256 is the upload's (as sent); size is what is stored.
-    return stored, path.stat().st_size, digest.hexdigest()
+    return stored, path.stat().st_size  # the checked rewrite's size, not the upload's
 
 
 def _check_version_cap(db: Session, user: User) -> None:
@@ -282,13 +300,17 @@ def _check_version_cap(db: Session, user: User) -> None:
 
 def upload_version(db: Session, user: User, title: str, abstract: str, file: UploadFile) -> ProposalOut:
     # Uploads always go to the student's current phase, under their thesis ID.
+    if retry := rate_limit.hit(("upload", str(user.id)), rate_limit.UPLOADS_PER_USER):
+        raise rate_limit.too_many(retry)
     if block := _upload_block(db, user)[0]:
         raise HTTPException(status.HTTP_409_CONFLICT, block)
     title, abstract = _clean(title, abstract)
     _check_title(user.thesis, title, abstract)  # before storing the file, so a wrong title fails fast
+    if user.thesis is None or user.thesis.title is None:
+        _require_visible(title, abstract)  # this upload sets them; if another sets them first, _check_title below holds
     _check_version_cap(db, user)  # also before storing: a student at the cap can't make the server save and scan files
 
-    stored, size, sha256 = _save_pdf(file)
+    stored, size = _save_pdf(file)
     keep_new_file = True
     try:
         thesis = _lock_thesis(db, user)
@@ -296,6 +318,9 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         _refresh_user(db, user)
         if block := _upload_block(db, user)[0]:
             raise HTTPException(status.HTTP_409_CONFLICT, block)
+        if thesis is None or thesis.id != user.thesis_id:
+            # The lock used the thesis id read before the refresh: the student left that group meanwhile.
+            raise HTTPException(status.HTTP_409_CONFLICT, "Your thesis group changed during the upload, try again")
         _check_title(thesis, title, abstract)  # again under the lock: a change may have been approved meanwhile
         if thesis.title is None:
             thesis.title, thesis.abstract = title, abstract
@@ -316,11 +341,11 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             phase=user.phase,
             title=title,
             abstract=abstract,
-            # "..", "." or only dots and spaces is no file name: fall back to a plain one.
-            original_filename=name if name.strip(". ") else "proposal.pdf",
+            # Fall back to a plain name for "..", a non-.pdf name, or hidden characters: a right-to-left override
+            # makes "x‮fdp.exe" show as "xexe.pdf" but download as an .exe.
+            original_filename=name if _visible(name, "") and name.lower().endswith(".pdf") else "proposal.pdf",
             stored_filename=stored,
             size_bytes=size,
-            sha256=sha256,
             uploaded_by_id=user.id,
         ))
         progress_service.sync_deliverable(db, gm, user)
@@ -342,6 +367,7 @@ def request_title_change(db: Session, user: User, title: str, abstract: str) -> 
     """Student: ask the supervisor to change the thesis title and abstract. Only one change is ever approved, and the
     supervisor has TITLE_CHANGE_WINDOW to accept it."""
     title, abstract = _clean(title, abstract)
+    _require_visible(title, abstract)
     thesis = _lock_thesis(db, user)
     if thesis is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Form a thesis group first")
@@ -398,24 +424,3 @@ def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, st
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing on the server")
     return path, version.original_filename
-
-
-def recheck_stored_files(db: Session) -> tuple[int, list[tuple[int, str]]]:
-    """Run every stored version through the upload check, which rewrites files that pass (see _check_pdf).
-    For files stored before that rewrite existed, or under an older check. Returns (rewritten, [(version id, why)]).
-    A file that fails is kept untouched: versions are never deleted (SRS F11), so what to do is the coordinator's call."""
-    rewritten, failed = 0, []
-    for version in db.scalars(select(ProposalVersion).order_by(ProposalVersion.id)):
-        path = _upload_dir() / version.stored_filename
-        if not path.is_file():
-            failed.append((version.id, "File is missing on the server"))
-            continue
-        try:
-            _check_pdf(path)
-        except HTTPException as exc:
-            failed.append((version.id, exc.detail))
-            continue
-        version.size_bytes = path.stat().st_size
-        db.commit()  # per file: the file on disk has already changed
-        rewritten += 1
-    return rewritten, failed

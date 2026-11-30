@@ -50,11 +50,16 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Upload title, abstract and PDF to the current phase while its grace period is open.
 - Real PDF check (by content: starts with `%PDF-`, `%%EOF` in the last 1 KB) and size limit (`MAX_UPLOAD_MB`, 20 MB default; oversized requests get `413` early).
 - Numbered versions (v1, v2, …), newest first, with download links.
-- Identical re-upload reuses the existing version instead of storing a copy.
+- Every upload is a new version, an identical re-upload included (up to 20 per phase).
 - Every past version is kept (SRS F11). Nobody can delete a version: not the student, the supervisor or the coordinator.
 - The first upload fixes the thesis title and abstract. A later upload with a different title or abstract is refused with "Wrong title" / "Wrong abstract". The group can change them **once**, by a request the supervisor must accept within **3 days**.
 - Group members and coordinator can view and download versions.
 - Uploads on one thesis are locked so version numbers never clash.
+
+**Proposal review**
+- Supervisor and joined co-supervisor comment on a section of the latest version (general, abstract, problem statement, objectives, methodology, timeline, references); group members reply.
+- The supervisor approves the latest version, asks for changes or rejects it (a note is required for the last two).
+- A new upload starts at "Awaiting review"; older versions keep their decision and comments.
 
 **Expenses**
 - A thesis group logs its costs (GPU or cloud time, datasets, hardware, printing) with an optional receipt (PDF, PNG or JPG, up to 5 MB); receipts are virus-scanned and PDFs checked like proposals.
@@ -100,7 +105,6 @@ git clone https://github.com/ironMan-blip/ThesisFlow.git && cd ThesisFlow
 cp .env.example .env                              # required: fill in every value
 docker compose up --build                         # starts db, backend and frontend
 docker compose exec backend python -m app.seed    # optional: fills the dev DB with test data (see app/seed.py)
-docker compose exec backend python -m app.recheck_uploads  # once, after updating: re-checks PDFs stored by older versions
 ```
 
 On start, the backend runs the database migrations (`alembic upgrade head`) and creates or updates the coordinator account.
@@ -225,8 +229,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every upload becomes a new numbered version (v1, v2, …). The page lists all past versions, newest first, with a download link.
 - Re-submitting the exact same PDF is a new version too, and it becomes the latest. Final submissions from earlier phases are never touched.
 - Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge. Waiting requests count in the supervisor's **Theses** badge.
-- Versions are kept (SRS F11). Nobody can delete one, the supervisor and coordinator included. Each phase allows up to 20 versions, re-uploads included. At the cap, an upload is refused before the file is saved or scanned.
-- PDFs with scripts, attached files, media (sound, movie, screen) or interactive forms are refused. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
+- Versions are kept (SRS F11). Nobody can delete one, the supervisor and coordinator included. Each phase allows up to 20 versions, re-uploads included. At the cap, an upload is refused before the file is saved or scanned. Each student can try at most 30 uploads a minute, refused ones included (429).
+- PDFs with scripts, attached files (in the document or on a page), media (sound, movie, screen), 3D models or interactive forms are refused. A download name that isn't a plain `.pdf` name (hidden characters, another extension) is stored as `proposal.pdf`. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
 - Students see only their own theses. Only the thesis's group and its supervisors can download its versions, not the coordinator.
 - Uploads on the same thesis are locked against each other, so version numbers never clash.
 
@@ -258,6 +262,13 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
 - Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV. Supervisors see a count badge for expenses waiting for them.
 
+### 11. Proposal review (F13)
+
+- On **Theses**, the thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students reply on **Proposal**, reviewers reply on **Theses**. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
+- Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
+- The decision is a record for the group: it does not move phases or block uploads.
+- Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
+
 ## How it works
 
 ### Data model
@@ -267,7 +278,9 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`, `deletion_requested_by_id`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
 | `theses` | A thesis group: `student_id`, `supervisor_id`, `co_supervisor_id`, `co_supervisor_accepted` (by them), `co_supervisor_approved` (by the supervisor), `status`, `deferrals`, `defer_pending`, `p1_registered`. `code` is the thesis ID shown to users: `T` + 8 random digits (unique), issued at P1 registration. |
 | `proposals` | One per thesis, made on its first upload. |
-| `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, SHA-256, uploader, time. |
+| `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, uploader, time, and the supervisor's review: `review_status` (`pending`, `approved`, `changes_requested`, `rejected`), `review_note`, `reviewed_at`. |
+| `feedback_threads` | A review comment on one `section` of a version (`version_id`), and whether it is `resolved`. |
+| `feedback_comments` | One message in a thread: the opening comment or a reply, with `author_id` (`SET NULL` on account deletion) and `body`. |
 | `semesters` | One row per semester; the newest is the current one. Its `started_at` opens the one-week P1 registration. |
 | `milestone_templates` | The deadline for each phase and semester (one row per phase and semester): due time, grace days, penalty per day. `theses.deadline_semester_id` says which semester's deadline a group works to (empty = the current one). |
 | `group_milestones` | A thesis group's milestone for its phase in one semester: `submitted_at` and an optional `extended_due_at` (for future deadline extensions, F15). |
@@ -318,11 +331,11 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 ### Tests and CI
 
 - `backend/tests/` has pytest tests for auth, accounts, theses, milestones and proposals (about 60 tests). They run against a separate `thesisflow_test` database (made by `db/init.sql`). Each test runs in a transaction that is rolled back, uploads go to a temp folder, and rate-limit counters are reset.
-- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service, and `npm run build` for the frontend on Node 22.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm run build` for the frontend on Node 22.
 
 ### Migrations
 
-`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests → thesis expenses and the budget cap.
+`backend/alembic/versions/` holds the schema history, run in order on every backend start: users → proposals → milestones → user approval → proposal SHA-256 → deletion requests → ID numbers (8 digits) → faculty initials → grace days → theses and phases → restart approval → semesters → SRS milestone models (group milestones and deliverables) → random thesis IDs → session epoch → version delete requests → deletion reasons and the 7-day wait → wait starts at approval → supervisor and coordinator version deletes → co-supervisors added after a group forms → version deletes removed → thesis title and abstract with change requests → thesis expenses and the budget cap → proposal SHA-256 dropped (never read).
 
 ## Project layout (MVC)
 
@@ -374,7 +387,6 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | GET | `/api/milestones` | logged in |
 | PUT | `/api/milestones/registration` | coordinator |
 | PUT | `/api/milestones/{phase}` | coordinator |
-| POST | `/api/milestones/next-semester` | coordinator |
 | GET / POST / DELETE | `/api/theses/mine` (status with the faculty the student can pick, request a group, cancel a pending one) | student |
 | POST / DELETE | `/api/theses/mine/co-supervisor` (`{co_supervisor_id}`: add one to a formed group; withdraw before they join) | student |
 | POST | `/api/theses/mine/register` (register the group for P1, first week only) | student |
@@ -387,6 +399,10 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/proposals/mine/title-change` (`{title, abstract}`) | student (own thesis) |
 | POST / DELETE | `/api/proposals/title-changes/{id}[/approve]` (approve or reject within 3 days) | the thesis's supervisor |
 | GET | `/api/proposals/versions/{id}/file` | student (own), the thesis's supervisor and joined co-supervisor |
+| PUT | `/api/proposals/versions/{id}/review` (`{status, note}`: latest version only) | the thesis's supervisor |
+| POST | `/api/proposals/versions/{id}/threads` (`{section, body}`: latest version only) | the thesis's supervisor and joined co-supervisor |
+| POST | `/api/proposals/threads/{id}/comments` (`{body}`) | the thesis's students, supervisor and joined co-supervisor |
+| POST | `/api/proposals/threads/{id}/resolve` | the thesis's supervisor and joined co-supervisor |
 | GET | `/api/expenses/mine` (the group's expenses, budget summary and flags) | student |
 | POST | `/api/expenses/mine` (form: `category`, `description`, `amount`, `spent_on`, optional `receipt` file) | student, own active thesis |
 | PUT / DELETE | `/api/expenses/mine/{id}` (edit or delete while waiting; a new `receipt` replaces the old) | student, own thesis |

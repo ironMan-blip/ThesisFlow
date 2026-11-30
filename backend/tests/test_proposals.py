@@ -8,7 +8,7 @@ from pypdf.annotations import Link
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 from sqlalchemy import select, update
 
-from app import virus_scan
+from app import rate_limit, virus_scan
 from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.proposal import ProposalVersion
@@ -317,12 +317,26 @@ def test_only_real_pdfs_without_active_content_are_stored(client, db, tmp_path):
             NameObject("/Rect"): ArrayObject(),
         }))),
         make_pdf(lambda w: w.add_attachment("run.exe", b"MZ")),
+        # An attached file or 3D model on a page, not in the document's name tree.
+        make_pdf(lambda w: w.add_annotation(0, DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/FileAttachment"),
+            NameObject("/Rect"): ArrayObject(), NameObject("/FS"): DictionaryObject({
+                NameObject("/F"): TextStringObject("run.exe"), NameObject("/EF"): DictionaryObject(),
+            }),
+        }))),
+        make_pdf(lambda w: w.add_annotation(0, DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/3D"),
+            NameObject("/Rect"): ArrayObject(), NameObject("/3DD"): DictionaryObject(),
+        }))),
         make_pdf(lambda w: w.encrypt("secret")),
     ):
         res = upload(client, h, content=bad)
         assert res.status_code == 422, res.json()
     assert len(client.get("/api/proposals/mine", headers=h).json()["versions"]) == 1
     assert len(list((tmp_path / "proposals").iterdir())) == 1  # refused files are not kept
+    # A name that hides its real extension, or isn't a .pdf, is stored under a plain one.
+    for name in ("x‮fdp.exe", "notes.exe", ".."):
+        assert upload(client, h, name=name).json()["versions"][0]["original_filename"] == "proposal.pdf"
 
 
 def test_web_links_are_kept(client, db):
@@ -367,6 +381,17 @@ def test_uploads_per_phase_are_capped(client, db, monkeypatch):
     assert upload(client, h, content=PDF + b"4").status_code == 409
 
 
+def test_upload_attempts_are_rate_limited(client, db, tmp_path, monkeypatch):
+    # Refused uploads don't count toward the version cap, but each one is still scanned and parsed.
+    monkeypatch.setattr(rate_limit, "UPLOADS_PER_USER", 2)
+    h = student(client, db, "rl@b.com")
+    assert [upload(client, h, content=b"not a pdf").status_code for _ in range(2)] == [422, 422]
+    monkeypatch.setattr(virus_scan, "scan", lambda path: pytest.fail("scanned an upload over the limit"))
+    r = upload(client, h)
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    assert not (tmp_path / "proposals").exists() or not list((tmp_path / "proposals").iterdir())
+
+
 def test_infected_uploads_are_refused_and_uploads_pause_without_a_scanner(client, db, tmp_path, monkeypatch):
     h = student(client, db, "s@x.com")
     monkeypatch.setattr(virus_scan, "scan", lambda path: "Win.Test.EICAR_HDB-1")
@@ -380,26 +405,6 @@ def test_infected_uploads_are_refused_and_uploads_pause_without_a_scanner(client
     assert upload(client, h).status_code == 503
     assert client.get("/api/proposals/mine", headers=h).json()["versions"] == []
     assert list((tmp_path / "proposals").iterdir()) == []  # neither file was kept
-
-
-def test_recheck_rewrites_old_files_and_keeps_failures(client, db, tmp_path):
-    # Files stored before uploads were rewritten get the same rewrite; a file that now fails is kept, only reported.
-    h = student(client, db, "old@x.com")
-    upload(client, h, content=_tagged("ok"))
-    upload(client, h, content=_tagged("bad"))
-    good, bad = sorted(db.scalars(select(ProposalVersion)), key=lambda v: v.version_no)
-    hidden = b"99 0 obj\n<< /S /JavaScript /JS (app.alert(1)) >>\nendobj\n"
-    header, rest = PDF.split(b"\n", 1)
-    old = header + b"\n" + hidden + rest  # what an upload stored before the rewrite existed
-    (tmp_path / "proposals" / good.stored_filename).write_bytes(old)
-    linked = make_pdf(lambda w: _open_action(w, {"/S": "/Launch", "/F": "calc.exe"}))
-    (tmp_path / "proposals" / bad.stored_filename).write_bytes(linked)
-
-    rewritten, failed = proposal_service.recheck_stored_files(db)
-    assert rewritten == 1 and [vid for vid, _ in failed] == [bad.id]
-    data = (tmp_path / "proposals" / good.stored_filename).read_bytes()
-    assert b"app.alert" not in data and db.get(ProposalVersion, good.id).size_bytes == len(data)
-    assert (tmp_path / "proposals" / bad.stored_filename).read_bytes() == linked  # never deleted (SRS F11)
 
 
 def test_a_frozen_group_cannot_change_its_title(client, db):
@@ -416,3 +421,54 @@ def test_a_frozen_group_cannot_change_its_title(client, db):
     assert client.delete(f"/api/proposals/title-changes/{change_id}", headers=sup).status_code == 204  # rejecting still works
     res = client.post("/api/proposals/mine/title-change", headers=h, json={"title": "New", "abstract": "New one"})
     assert (res.status_code, res.json()["detail"]) == (409, "Your group is frozen, so it can't change its title and abstract")
+
+
+def test_upload_refused_if_the_group_changed_while_the_file_was_saved(client, db, monkeypatch):
+    h = student(client, db, "s@x.com")
+    other = db.get(User, me(client, student(client, db, "t@x.com"))["id"]).thesis
+    user = db.get(User, me(client, h)["id"])
+    save = proposal_service._save_pdf
+
+    def save_then_switch(file):
+        stored = save(file)
+        # Another request moved the student to a different group meanwhile; this request's copy is now stale.
+        db.execute(update(User).where(User.id == user.id).values(thesis_id=other.id).execution_options(synchronize_session=False))
+        return stored
+
+    monkeypatch.setattr(proposal_service, "_save_pdf", save_then_switch)
+    r = upload(client, h)
+    assert (r.status_code, r.json()["detail"]) == (409, "Your thesis group changed during the upload, try again")
+    assert db.scalar(select(ProposalVersion)) is None
+    assert not list((proposal_service._upload_dir()).iterdir())
+
+
+
+@pytest.mark.parametrize("title, abstract", [
+    ("​", "Abstract"),  # zero-width space only: strip() keeps it
+    ("Title\x07", "Abstract"),  # control character
+    ("Line\nbreak", "Abstract"),  # titles are one line
+    ("Title", "​​"),
+    ("Title", "Bad\x00byte"),
+])
+def test_title_and_abstract_must_be_visible_text(client, db, title, abstract):
+    h = student(client, db, "s@x.com")
+    res = upload(client, h, title=title, abstract=abstract)
+    assert res.status_code == 422
+    assert "hidden or control characters" in res.json()["detail"]
+
+
+def test_abstract_keeps_line_breaks_and_bengali_joiners(client, db):
+    h = student(client, db, "s@x.com")
+    assert upload(client, h, title="ক্‍ষ Study", abstract="First line\n\tSecond line").status_code == 201
+
+
+def test_title_saved_before_the_visible_text_rule_still_uploads_and_can_be_changed(client, db):
+    from app.models.thesis import Thesis
+
+    h, sup = supervised_student(client, db, "s@x.com")
+    assert upload(client, h).status_code == 201
+    legacy = "My thesis\u200b"  # saved before the rule existed
+    db.execute(update(Thesis).where(Thesis.id == db.get(User, me(client, h)["id"]).thesis_id).values(title=legacy))
+    assert upload(client, h, title=legacy).status_code == 201  # matches the saved title, so not stuck
+    assert _ask_title(client, h, "\u200b").status_code == 422
+    assert _ask_title(client, h, "My thesis").status_code == 201

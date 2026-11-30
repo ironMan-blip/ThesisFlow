@@ -93,16 +93,6 @@ def semester_registration_window(s: Semester) -> tuple[datetime, datetime]:
     return s.started_at, s.started_at + REGISTRATION_WINDOW
 
 
-def registration_opens_at(db: Session) -> datetime | None:
-    window = registration_window(db)
-    return window and window[0]
-
-
-def registration_closes_at(db: Session) -> datetime | None:
-    window = registration_window(db)
-    return window and window[1]
-
-
 def registration_open(db: Session) -> bool:
     window = registration_window(db)
     return window is not None and window[0] <= _now() <= window[1]
@@ -218,6 +208,12 @@ def standings(db: Session, students: list[User]) -> dict[int, Standing]:
     }
 
 
+def group_standing(thesis: Thesis, member: Standing) -> Standing:
+    """thesis_standing from a member's standing (see standings) with no queries: members share the group's deadline.
+    Leaves out the member's own restart request."""
+    return _thesis_standing(thesis, member.template, member.group_milestone, _now())
+
+
 def _standing(user: User, template: MilestoneTemplate | None, gm: GroupMilestone | None, now: datetime) -> Standing:
     # A live thesis only: a completed one has nothing due.
     s = _thesis_standing(user.thesis, template, gm, now) if user.phase else Standing(template, gm)
@@ -251,6 +247,11 @@ def next_semester(db: Session) -> dict[str, int]:
     """Coordinator: end the semester. Moves students on, applies P3 deferrals and saves freezes. Deadlines are
     independent of semesters: they are kept, and a group still working to an open deadline carries on with it."""
     now = _now()
+    # Locks the semester being ended. A second rollover sent at the same time (double-click, two tabs) waits here,
+    # then finds that semester already ended instead of rolling over again.
+    ending = db.scalar(select(Semester).order_by(Semester.id.desc()).limit(1).with_for_update())
+    if ending is not None and ending.id != current_semester_id(db):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The semester was just rolled over. Reload the page")
     db.scalars(select(MilestoneTemplate).with_for_update()).all()  # no deadline edits mid-rollover
     extended = db.scalars(
         select(GroupMilestone).where(
@@ -333,8 +334,9 @@ def advance_phases(db: Session, now: datetime | None = None) -> dict[str, int]:
 
 
 def register_block(db: Session, user: User) -> str | None:
-    from app.services import semester_service
     """Why this P1 student's accepted group can't register now, or None if it can."""
+    from app.services import semester_service  # semester_service uses this module, so import at call time
+
     thesis = user.thesis
     if not semester_service.is_step_open(db, "P1"):
         return "Pre-Thesis 1 (P1) is currently closed by the coordinator"
@@ -351,10 +353,6 @@ def register_block(db: Session, user: User) -> str | None:
     if (needed := MIN_MEMBERS - len(thesis.members)) > 0:
         return f"Your group needs {needed} more {'member' if needed == 1 else 'members'} to register"
     return None
-
-
-def can_register(db: Session, user: User) -> bool:
-    return register_block(db, user) is None
 
 
 def new_code(db: Session) -> str:

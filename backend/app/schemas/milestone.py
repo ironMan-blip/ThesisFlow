@@ -117,6 +117,12 @@ class TimelineOut(BaseModel):
             return "not_set"
         return "open" if self.registration_open else "upcoming" if self.now < self.registration_opens_at else "closed"
 
+    # The coordinator always sees the P1 registration card (to set it); others only once it is set.
+    @computed_field
+    @property
+    def show_registration(self) -> bool:
+        return self.can_edit or self.registration_closes_at is not None
+
     # The window as the coordinator's datetime-local inputs hold it.
     @computed_field
     @property

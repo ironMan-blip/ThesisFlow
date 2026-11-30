@@ -21,7 +21,7 @@ export default function AccountPage() {
     <div className="space-y-8">
       <PageHeader title="Account" intro="Your details as the university has them. Contact the coordinator if something is wrong." />
 
-      <section className="card max-w-2xl" aria-labelledby="profile-heading">
+      <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-2xl" aria-labelledby="profile-heading">
         <div className="flex items-center gap-4 border-b border-zinc-200 p-6">
           <Avatar user={user} className="size-14 text-lg" />
           <div>
@@ -40,7 +40,7 @@ export default function AccountPage() {
         </dl>
       </section>
 
-      <section className="card max-w-2xl space-y-3 p-6 ring-red-200" aria-labelledby="delete-heading">
+      <section className="card bg-base-100 shadow-xs ring-1 ring-red-200 max-w-2xl space-y-3 p-6" aria-labelledby="delete-heading">
         <h2 id="delete-heading" className="font-semibold text-red-800">Delete account</h2>
         <p className="text-sm text-zinc-600">
           Tell us why. The coordinator decides; if they approve, your account is deleted for good {user.deletion_days} days
@@ -61,7 +61,7 @@ export default function AccountPage() {
             <p className="whitespace-pre-line text-amber-800">Reason: {me.deletion_reason}</p>
           </div>
         ) : (
-          <button onClick={() => { setError(null); setAsking(true); }} className="btn-secondary text-red-700 hover:bg-red-50 hover:text-red-800">
+          <button onClick={() => { setError(null); setAsking(true); }} className="btn text-red-700 hover:bg-red-50 hover:text-red-800">
             Request account deletion
           </button>
         )}

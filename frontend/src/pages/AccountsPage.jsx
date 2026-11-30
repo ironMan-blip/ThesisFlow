@@ -18,13 +18,19 @@ export default function AccountsPage() {
   const [role, setRole] = useState("student");
   const tab = TABS[role];
 
-  // The API filters by role and ID prefix; ignore stale replies when the filter changes mid-request.
+  // The API filters by role and ID prefix. Typing waits a moment so each keystroke isn't a request;
+  // stale replies are ignored when the filter changes mid-request.
   useEffect(() => {
     let current = true;
-    api(`/auth/accounts?${new URLSearchParams({ role, id_prefix: query })}`)
-      .then((as) => current && setAccounts(as))
-      .catch((err) => current && setError(err.message));
-    return () => { current = false; };
+    const wait = setTimeout(() => {
+      api(`/auth/accounts?${new URLSearchParams({ role, id_prefix: query })}`)
+        .then((as) => current && setAccounts(as))
+        .catch((err) => current && setError(err.message));
+    }, query ? 250 : 0);
+    return () => {
+      current = false;
+      clearTimeout(wait);
+    };
   }, [role, query, setError]);
 
   const schedule = (reason) => {
@@ -47,7 +53,7 @@ export default function AccountsPage() {
 
       <Alerts error={deleting ? null : error} notice={notice} floating onDismiss={clear} />
 
-      <section className="card overflow-hidden">
+      <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-6">
           <div role="tablist" aria-label="Account type" className="inline-flex rounded-lg bg-zinc-100 p-1">
             {Object.entries(TABS).map(([r, t]) => (
@@ -57,11 +63,11 @@ export default function AccountsPage() {
                 }`}>{t}</button>
             ))}
           </div>
-          <div className="relative w-full sm:w-64">
-            <Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400">{ICONS.search}</Icon>
-            <input type="search" inputMode="numeric" aria-label="Search by ID" placeholder="Search by ID"
-              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="input mt-0 pl-9" />
-          </div>
+          <label className="input w-full sm:w-64">
+              <Icon className="size-4 text-zinc-400">{ICONS.search}</Icon>
+              <input type="search" inputMode="numeric" aria-label="Search by ID" placeholder="Search by ID"
+              value={query} onChange={(e) => setQuery(e.target.value.trim())} className="grow" />
+            </label>
         </div>
 
         {!accounts ? (
@@ -78,7 +84,7 @@ export default function AccountsPage() {
                   {a.deletion_pending && <> · <span className="font-medium text-amber-700">deletes on {when(a.deletion_executes_at)}</span></>}
                 </Person>
                 {!a.deletion_pending && (
-                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className="btn-ghost-danger px-3 py-1.5">Delete</button>
+                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className="btn btn-ghost text-error btn-sm">Delete</button>
                 )}
               </li>
             ))}

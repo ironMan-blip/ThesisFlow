@@ -15,13 +15,15 @@ Every proposal version is stored under the thesis, so it is never lost when acco
 semesters and accounts and never sees individual theses.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import HTTPException, status
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.group import MIN_MEMBERS, Group, GroupMember
 from app.models.milestone import Phase
-from app.models.proposal import Proposal
+from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalVersion
 from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.proposal import TitleChangeOut
@@ -75,6 +77,9 @@ def mine(db: Session, user: User) -> MyThesisOut:
     can_form_group = form_block is None
     can_add_co_supervisor = live and t.co_supervisor_id is None
     choices = faculty(db) if can_form_group or can_add_co_supervisor else []
+    opens, closes = progress_service.registration_window(db) or (None, None)
+    now = datetime.now(timezone.utc)
+    register_block = progress_service.register_block(db, user)
     return MyThesisOut(
         thesis=user.thesis and ThesisOut.model_validate(user.thesis),
         # Shown phase starts at P1 registration; pending/formed groups are still forming (user.phase is P1 for rules).
@@ -82,12 +87,12 @@ def mine(db: Session, user: User) -> MyThesisOut:
         frozen_reason=s.frozen_reason,
         restart_pending=user.restart_pending,
         restart_approved=user.restart_approved,
-        registration_opens_at=progress_service.registration_opens_at(db),
-        registration_closes_at=progress_service.registration_closes_at(db),
-        registration_open=progress_service.registration_open(db),
-        registration_upcoming=progress_service.registration_upcoming(db),
-        can_register=progress_service.can_register(db, user),
-        register_block=progress_service.register_block(db, user) if live and user.phase == Phase.P1 else None,
+        registration_opens_at=opens,
+        registration_closes_at=closes,
+        registration_open=opens is not None and opens <= now <= closes,
+        registration_upcoming=opens is not None and now < opens,
+        can_register=register_block is None,
+        register_block=register_block if live and user.phase == Phase.P1 else None,
         can_form_group=can_form_group,
         # Only worth explaining while there is no thesis yet; with one, the page shows the thesis instead.
         form_group_block=form_block if t is None and not s.frozen else None,
@@ -250,13 +255,16 @@ def decide(db: Session, member: User, thesis_id: int, accept: bool, co_superviso
 
 def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
     """Faculty: theses they supervise or co-supervise, archived ones included. Pending requests are not theses yet."""
+    from app.services import review_service  # review_service uses this module, so import at call time
+
     query = (
         select(Thesis)
         .where(Thesis.status != ThesisStatus.pending)
         .order_by(Thesis.id.desc())
         # One query each, not one per thesis.
         .options(
-            selectinload(Thesis.proposal).selectinload(Proposal.versions),
+            selectinload(Thesis.proposal).selectinload(Proposal.versions).selectinload(ProposalVersion.threads)
+            .selectinload(FeedbackThread.comments).selectinload(FeedbackComment.author),
             selectinload(Thesis.members),
             selectinload(Thesis.group),
             selectinload(Thesis.supervisor),
@@ -276,6 +284,9 @@ def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
     for t in theses:
         row = ThesisDetailOut.model_validate(t)
         row.is_supervisor = t.supervisor_id == user.id
+        member = t.members and standings.get(t.members[0].id)
+        group = member and progress_service.group_standing(t, member)
+        row.review_open, row.review_version_id = review_service.review_state(db, t, group or None)
         pending = [c for c in t.title_changes if c.status == "pending"]
         row.title_change_request = pending and TitleChangeOut.model_validate(pending[0]) or None
         # Deferral is the supervisor's call for now (panel members later).

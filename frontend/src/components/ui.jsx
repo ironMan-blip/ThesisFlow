@@ -46,7 +46,7 @@ export function PageHeader({ title, intro, help }) {
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md font-medium text-teal-700 transition hover:text-teal-900 focus-visible:ring-3 focus-visible:ring-teal-600/30 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
             <Icon className="size-4 transition group-open:rotate-90">{ICONS.chevron}</Icon>How this works
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 rounded-xl bg-white py-4 pr-4 pl-9 text-zinc-600 ring-1 ring-zinc-200/70 marker:text-teal-600 motion-safe:animate-fade-in">
+          <ul className="mt-3 list-disc space-y-1.5 rounded-xl bg-white py-4 pr-4 pl-9 text-zinc-600 ring-1 ring-zinc-200/70 marker:text-teal-600 motion-safe:animate-in motion-safe:fade-in">
             {help.map((line) => <li key={line}>{line}</li>)}
           </ul>
         </details>
@@ -71,11 +71,11 @@ export function Alerts({ error, notice, floating = false, onDismiss }) {
       <Icon className="size-4">{ICONS.close}</Icon>
     </button>
   );
-  const float = floating ? "shadow-lg motion-safe:animate-rise-in" : "";
+  const float = floating ? "shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5" : "";
   const alerts = (
     <>
-      {error && <div role="alert" className={`alert-error ${float}`}><Icon className="mt-px size-4">{ICONS.alert}</Icon><span>{error}</span>{close}</div>}
-      {notice && <div role="status" className={`alert-success ${float}`}><Icon className="mt-px size-4">{ICONS.check}</Icon><span>{notice}</span>{close}</div>}
+      {error && <div role="alert" className={`alert alert-error alert-soft ${float}`}><Icon className="mt-px size-4">{ICONS.alert}</Icon><span>{error}</span>{close}</div>}
+      {notice && <div role="status" className={`alert alert-success alert-soft ${float}`}><Icon className="mt-px size-4">{ICONS.check}</Icon><span>{notice}</span>{close}</div>}
     </>
   );
   if (!floating) return alerts;
@@ -98,7 +98,7 @@ export function Person({ user, children }) {
       <div className="min-w-0">
         <p className="font-medium">
           {personName(user)}{" "}
-          <span className="badge bg-zinc-50 align-middle font-normal capitalize text-zinc-600 ring-zinc-200">{user.role}</span>
+          <span className="badge badge-sm badge-soft align-middle font-normal capitalize">{user.role}</span>
         </p>
         <p className="mt-0.5 break-words text-sm text-zinc-500">
           <span className="tabular-nums">ID {user.id_number}</span> · {user.email}{children}
@@ -145,16 +145,16 @@ export function EmptyState({ icon = ICONS.inbox, title, children }) {
 }
 
 const THESIS_STATUS = {
-  pending: ["Waiting for supervisor", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  formed: ["Not registered for P1", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  active: ["Active", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  completed: ["Completed", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  dropped: ["Archived", "bg-zinc-100 text-zinc-700 ring-zinc-300"],
+  pending: ["Waiting for supervisor", "badge-soft badge-warning"],
+  formed: ["Not registered for P1", "badge-soft badge-warning"],
+  active: ["Active", "badge-soft badge-primary"],
+  completed: ["Completed", "badge-soft badge-primary"],
+  dropped: ["Archived", "badge-soft"],
 };
 
 export function ThesisBadge({ status }) {
   const [label, tone] = THESIS_STATUS[status];
-  return <span className={`badge ${tone}`}>{label}</span>;
+  return <span className={`badge badge-sm ${tone}`}>{label}</span>;
 }
 
 // One proposal version: number, phase, title, optional abstract, file details.
@@ -162,12 +162,12 @@ export function VersionInfo({ v, abstract = false }) {
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="badge bg-zinc-50 font-semibold tabular-nums text-zinc-700 ring-zinc-200">v{v.version_no}</span>
-        <span className="badge bg-zinc-50 text-zinc-700 ring-zinc-200">{v.phase}</span>
-        {v.is_latest && <span className="badge bg-teal-50 text-teal-800 ring-teal-600/20">Latest</span>}
+        <span className="badge badge-sm badge-soft font-semibold tabular-nums">v{v.version_no}</span>
+        <span className="badge badge-sm badge-soft">{v.phase}</span>
+        {v.is_latest && <span className="badge badge-sm badge-soft badge-primary">Latest</span>}
         {(v.title_changed || v.abstract_changed) && (
           // First upload after an approved change; older versions keep the text they were uploaded with.
-          <span className="badge bg-amber-50 text-amber-800 ring-amber-600/20">
+          <span className="badge badge-sm badge-soft badge-warning">
             {v.title_changed && v.abstract_changed ? "Title and abstract changed" : v.title_changed ? "Title changed" : "Abstract changed"}
           </span>
         )}
@@ -185,8 +185,8 @@ export function VersionInfo({ v, abstract = false }) {
 export function DecideButtons({ busy, onReject, onApprove, reject = "Reject", approve = "Approve" }) {
   return (
     <div className="flex gap-2">
-      <button onClick={onReject} disabled={busy} className="btn-secondary px-3 py-1.5">{reject}</button>
-      <button onClick={onApprove} disabled={busy} className="btn-primary px-3 py-1.5">{busy ? "Saving…" : approve}</button>
+      <button onClick={onReject} disabled={busy} className="btn btn-sm">{reject}</button>
+      <button onClick={onApprove} disabled={busy} className="btn btn-primary btn-sm">{busy ? "Saving…" : approve}</button>
     </div>
   );
 }
@@ -199,12 +199,13 @@ export function ConfirmDialog({ open, title, confirm, danger = false, onCancel, 
     else ref.current.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onCancel} aria-labelledby="confirm-title" className="card m-auto w-full max-w-md p-6 backdrop:bg-zinc-900/40">
+    <dialog ref={ref} onClose={onCancel} aria-labelledby="confirm-title" className="modal"><div className="modal-box max-w-md">
       <h2 id="confirm-title" className="font-semibold">{title}</h2>
       <p className="mt-2 text-sm text-zinc-600">{children}</p>
       <div className="mt-6 flex justify-end gap-2">
-        <button onClick={onCancel} autoFocus className="btn-secondary">Cancel</button>
-        <button onClick={onConfirm} className={danger ? "btn-danger" : "btn-primary"}>{confirm}</button>
+        <button onClick={onCancel} autoFocus className="btn">Cancel</button>
+        <button onClick={onConfirm} className={`btn ${danger ? "btn-error" : "btn-primary"}`}>{confirm}</button>
+      </div>
       </div>
     </dialog>
   );
@@ -223,24 +224,25 @@ export function ReasonDialog({ open, title, confirm, busy, error, min, max, onCa
   }, [open]);
   const length = reason.trim().length;
   return (
-    <dialog ref={ref} onClose={onCancel} aria-labelledby="reason-title" className="card m-auto w-full max-w-lg p-6 backdrop:bg-zinc-900/40">
+    <dialog ref={ref} onClose={onCancel} aria-labelledby="reason-title" className="modal"><div className="modal-box max-w-lg">
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(reason.trim()); }} className="space-y-4">
         <h2 id="reason-title" className="font-semibold">{title}</h2>
         <div className="text-sm text-zinc-600">{children}</div>
-        <label className="label">
+        <label className="fieldset">
           Reason
           <textarea required minLength={min} maxLength={max} rows={5} value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="Explain why this should be deleted, in a sentence or two." aria-describedby="reason-hint" className="input resize-y" />
+            placeholder="Explain why this should be deleted, in a sentence or two." aria-describedby="reason-hint" className="textarea w-full resize-y" />
         </label>
         <p id="reason-hint" className="text-xs tabular-nums text-zinc-500">
           {length < min ? `At least ${min} characters (${length} so far).` : `${length} / ${max} characters.`}
         </p>
         <Alerts error={error} />
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="btn-secondary">Cancel</button>
-          <button disabled={busy || length < min} className="btn-danger">{busy ? "Saving…" : confirm}</button>
+          <button type="button" onClick={onCancel} className="btn">Cancel</button>
+          <button disabled={busy || length < min} className="btn btn-error">{busy ? "Saving…" : confirm}</button>
         </div>
       </form>
+      </div>
     </dialog>
   );
 }

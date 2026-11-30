@@ -3,12 +3,6 @@
 const BOOK = <><path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2.5" /><path d="M8 7h6M8 11h4" /></>;
 
 export const TOOLS = {
-  semester: {
-    to: "/semester",
-    title: "Semester setup",
-    text: "Create a semester and open or close group formation, supervisor selection, P1, P2, P3, and defense.",
-    icon: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4" /></>,
-  },
   thesis: {
     to: "/thesis", title: "Thesis group", text: "Form your group of 3 to 5, answer invitations, choose your supervisor and see your phase.", icon: BOOK,
   },
@@ -24,11 +18,11 @@ export const TOOLS = {
     icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   },
   meetings: {
-    to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed with your supervisor.",
+    to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   },
   expenses: {
-    to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and your supervisor's approval.",
+    to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and supervisor approval.",
     icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,
   },
   expense_budget: {

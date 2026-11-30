@@ -24,6 +24,8 @@ LOGIN_PER_ACCOUNT = 10
 # so a guesser spread over many IPs can't lock the owner out of their usual devices.
 LOGIN_PER_ACCOUNT_ALL_IPS = 100
 KNOWN_IPS_PER_ACCOUNT = 5
+# Per student, every attempt: each upload is virus-scanned and parsed, and refused ones don't count toward the version cap.
+UPLOADS_PER_USER = 30
 # While Redis is down, wait this long before trying it again, so each request doesn't wait on a dead server.
 REDIS_RETRY_SECONDS = 10
 # Fallback store only: callers choose keys (IDs typed at login), so its size is capped.

@@ -64,6 +64,14 @@ class UserCreate(BaseModel):
             raise ValueError(f"{info.data['role'].value.capitalize()} email must end with @{domain}")
         return v
 
+    @field_validator("full_name")
+    @classmethod
+    def visible_name(cls, v: str) -> str:
+        # strip() keeps zero-width and control characters, so "​" or "A\nB" would pass as a name.
+        if not any(c.isalpha() for c in v) or not all(c.isprintable() or c in "‌‍" for c in v):
+            raise ValueError("Name must contain letters and no hidden or control characters")
+        return v
+
     @field_validator("id_number")
     @classmethod
     def eight_digits(cls, v: str) -> str:

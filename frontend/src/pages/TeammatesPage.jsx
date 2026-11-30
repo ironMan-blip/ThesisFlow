@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { Alerts, EmptyState, Icon, ICONS, PageHeader, Person, Skeleton } from "../components/ui";
 import { useAction } from "../useAction";
 
-const Tags = ({ items }) => items.map((t) => <span key={t} className="badge bg-zinc-50 text-zinc-700 ring-zinc-200">{t}</span>);
+const Tags = ({ items }) => items.map((t) => <span key={t} className="badge badge-sm badge-soft">{t}</span>);
 const split = (s) => s.split(",").map((t) => t.trim()).filter(Boolean);
 
 export default function TeammatesPage() {
@@ -54,36 +54,36 @@ export default function TeammatesPage() {
 
       <div className="grid items-start gap-6 lg:grid-cols-5">
         {profile && (
-          <form onSubmit={saveProfile} className="card space-y-5 p-6 lg:col-span-2">
+          <form onSubmit={saveProfile} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
             <h2 className="font-semibold">Your profile</h2>
-            <label className="label">
+            <label className="fieldset">
               Interests
-              <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="nlp, computer vision" className="input" />
+              <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="nlp, computer vision" className="input w-full" />
             </label>
-            <label className="label">
+            <label className="fieldset">
               Skills
-              <input name="skills" defaultValue={profile.skills.join(", ")} placeholder="python, react" className="input" />
+              <input name="skills" defaultValue={profile.skills.join(", ")} placeholder="python, react" className="input w-full" />
             </label>
-            <label className="label">
+            <label className="fieldset">
               About you
-              <textarea name="bio" rows={3} maxLength={profile.max_bio_chars} defaultValue={profile.bio} className="input resize-y" />
+              <textarea name="bio" rows={3} maxLength={profile.max_bio_chars} defaultValue={profile.bio} className="textarea w-full resize-y" />
             </label>
             <label className="flex items-center gap-2 text-sm text-zinc-700">
               <input type="checkbox" name="open" defaultChecked={profile.open_to_invites} className="size-4 accent-teal-700" />
               Show me here and let groups invite me
             </label>
             <p className="text-xs text-zinc-500">Separate tags with commas, up to {profile.max_tags} each.</p>
-            <button disabled={busy === "profile"} className="btn-primary w-full">{busy === "profile" ? "Saving…" : "Save profile"}</button>
+            <button disabled={busy === "profile"} className="btn btn-primary w-full">{busy === "profile" ? "Saving…" : "Save profile"}</button>
           </form>
         )}
 
-        <section className="card overflow-hidden lg:col-span-3">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden lg:col-span-3">
           <div className="border-b border-zinc-200 px-4 py-3 sm:px-6">
-            <div className="relative">
-              <Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400">{ICONS.search}</Icon>
+            <label className="input w-full">
+              <Icon className="size-4 text-zinc-400">{ICONS.search}</Icon>
               <input type="search" aria-label="Search interests and skills" placeholder="Search interests or skills"
-                value={query} onChange={(e) => setQuery(e.target.value)} className="input mt-0 pl-9" />
-            </div>
+                value={query} onChange={(e) => setQuery(e.target.value)} className="grow" />
+            </label>
           </div>
           {!results ? (
             <Skeleton rows={3} />
@@ -103,9 +103,9 @@ export default function TeammatesPage() {
                     {s.bio && <p className="line-clamp-2 text-sm text-zinc-600">{s.bio}</p>}
                   </div>
                   {s.invited ? (
-                    <span className="badge bg-amber-50 text-amber-800 ring-amber-600/20">Invited</span>
+                    <span className="badge badge-sm badge-soft badge-warning">Invited</span>
                   ) : s.can_invite ? (
-                    <button onClick={() => invite(s)} disabled={busy === s.id} className="btn-primary px-3 py-1.5">
+                    <button onClick={() => invite(s)} disabled={busy === s.id} className="btn btn-primary btn-sm">
                       {busy === s.id ? "Sending…" : "Invite"}
                     </button>
                   ) : null}

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { Alerts, ConfirmDialog, PageHeader, Skeleton } from "../components/ui";
+import { ConfirmDialog, Skeleton } from "../components/ui";
 import { when } from "../format";
-import { useAction } from "../useAction";
 
 const DEFAULT_STEPS = [
   { key: "form_group", label: "Form group", defaultOpen: true },
@@ -13,11 +12,13 @@ const DEFAULT_STEPS = [
   { key: "defense", label: "Final defense", defaultOpen: false },
 ];
 
-export default function SemesterSetupPage() {
+// Coordinator part of the Deadlines page: `children` (the deadlines) render between the step controls and the
+// irreversible "Create new semester" form. `action` is the page's useAction, so the page shows one set of alerts.
+export default function SemesterSetup({ action, onCreated, children }) {
   const [current, setCurrent] = useState(null);
   const [history, setHistory] = useState([]);
   const [pendingCreate, setPendingCreate] = useState(null);
-  const { busy, error, notice, setError, run, clear } = useAction();
+  const { busy, setError, run } = action;
 
   const load = useCallback(async () => {
     const [cur, list] = await Promise.all([
@@ -91,7 +92,7 @@ export default function SemesterSetupPage() {
         body: payload,
       });
       form?.reset();
-      await load();
+      await Promise.all([load(), onCreated()]);
       if (created.rollover_summary) {
         const r = created.rollover_summary;
         return `Created "${created.name}" and rolled over students (${r.advanced} advanced, ${r.completed} completed, ${r.deferred} deferred, ${r.frozen} frozen, ${r.restarted} restarted).`;
@@ -101,43 +102,27 @@ export default function SemesterSetupPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Semester setup"
-        intro="Create a semester and open or close each step of the thesis workflow (group formation, supervisor selection, P1, P2, P3, and defense)."
-        help={[
-          "Only one semester is active at a time (the most recently created semester).",
-          "Closing a step immediately prevents students or faculty from performing actions in that stage.",
-          "Enable 'Advance active groups from previous semester' when starting a new term after all grace periods end.",
-        ]}
-      />
-
-      <Alerts error={error} notice={notice} floating onDismiss={clear} />
-
+    <>
       {!current ? (
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : (
         <>
-          <section className="card p-6">
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 pb-5">
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="text-xl font-semibold">{current.name}</h2>
-                  <span className="badge bg-teal-50 text-teal-800 ring-teal-600/20">Active semester</span>
+                  <span className="badge badge-sm badge-soft badge-primary">Active semester</span>
                 </div>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Started {when(current.started_at)}
-                  {current.registration_opens_at && current.registration_closes_at && (
-                    <> · P1 registration: {when(current.registration_opens_at)} to {when(current.registration_closes_at)}</>
-                  )}
-                </p>
+                {/* P1 registration dates are shown and edited in the P1 registration card below. */}
+                <p className="mt-1 text-sm text-zinc-500">Started {when(current.started_at)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => setAllSteps(true)}
                   disabled={busy === "bulk-steps"}
-                  className="btn-secondary px-3 py-1.5"
+                  className="btn btn-sm"
                 >
                   Open all steps
                 </button>
@@ -145,7 +130,7 @@ export default function SemesterSetupPage() {
                   type="button"
                   onClick={() => setAllSteps(false)}
                   disabled={busy === "bulk-steps"}
-                  className="btn-ghost-danger px-3 py-1.5"
+                  className="btn btn-ghost text-error btn-sm"
                 >
                   Close all steps
                 </button>
@@ -161,10 +146,10 @@ export default function SemesterSetupPage() {
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-zinc-900">{step.label}</span>
                         <span
-                          className={`badge ${
+                          className={`badge badge-sm ${
                             step.is_open
-                              ? "bg-teal-50 text-teal-800 ring-teal-600/20"
-                              : "bg-zinc-100 text-zinc-700 ring-zinc-300"
+                              ? "badge-soft badge-primary"
+                              : "badge-soft"
                           }`}
                         >
                           {step.is_open ? "Open" : "Closed"}
@@ -176,7 +161,7 @@ export default function SemesterSetupPage() {
                       type="button"
                       onClick={() => toggleStep(step)}
                       disabled={busy === `step-${step.key}`}
-                      className={step.is_open ? "btn-secondary px-3.5 py-1.5" : "btn-primary px-3.5 py-1.5"}
+                      className={`btn btn-sm ${step.is_open ? "" : "btn-primary"}`}
                     >
                       {busy === `step-${step.key}`
                         ? "Saving…"
@@ -190,7 +175,9 @@ export default function SemesterSetupPage() {
             </div>
           </section>
 
-          <form onSubmit={handleCreateSubmit} className="card space-y-5 p-6">
+          {children}
+
+          <form onSubmit={handleCreateSubmit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
             <div>
               <h2 className="text-lg font-semibold">Create new semester</h2>
               <p className="mt-1 text-sm text-zinc-600">
@@ -199,28 +186,28 @@ export default function SemesterSetupPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <label className="label">
+              <label className="fieldset">
                 Semester name
                 <input
                   name="name"
                   required
                   maxLength={80}
                   placeholder="e.g. Spring 2027"
-                  className="input"
+                  className="input w-full"
                 />
               </label>
-              <label className="label">
+              <label className="fieldset">
                 P1 registration opens (Dhaka, optional)
-                <input name="registration_opens_local" type="datetime-local" className="input" />
+                <input name="registration_opens_local" type="datetime-local" className="input w-full" />
               </label>
-              <label className="label">
+              <label className="fieldset">
                 P1 registration closes (Dhaka, optional)
-                <input name="registration_closes_local" type="datetime-local" className="input" />
+                <input name="registration_closes_local" type="datetime-local" className="input w-full" />
               </label>
             </div>
 
             <div>
-              <span className="label">Initial open steps</span>
+              <span className="text-xs">Initial open steps</span>
               <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
                 {DEFAULT_STEPS.map((s) => (
                   <label
@@ -247,14 +234,14 @@ export default function SemesterSetupPage() {
             </p>
 
             <div className="flex justify-end">
-              <button disabled={busy === "create"} className="btn-primary">
+              <button disabled={busy === "create"} className="btn btn-primary">
                 {busy === "create" ? "Creating…" : "Create semester"}
               </button>
             </div>
           </form>
 
           {history.length > 1 && (
-            <section className="card overflow-hidden">
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
               <div className="border-b border-zinc-200 px-6 py-4">
                 <h2 className="font-semibold">Previous semesters</h2>
               </div>
@@ -280,6 +267,6 @@ export default function SemesterSetupPage() {
       >
         This will advance submitted thesis groups to their next phase, freeze groups that missed a closed deadline, keep every deadline, and start "{pendingCreate?.payload.name}". This cannot be undone.
       </ConfirmDialog>
-    </div>
+    </>
   );
 }

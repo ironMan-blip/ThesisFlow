@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
-from app.controllers import account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, proposal_controller, semester_controller, thesis_controller
+from app.controllers import account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, proposal_controller, review_controller, semester_controller, thesis_controller
 from app import virus_scan
 from app.config import settings
 from app.database import SessionLocal, get_db
@@ -127,6 +127,7 @@ async def security_headers(request: Request, call_next):
 app.include_router(auth_controller.router)
 app.include_router(account_controller.router)
 app.include_router(proposal_controller.router)
+app.include_router(review_controller.router)
 app.include_router(milestone_controller.router)
 app.include_router(thesis_controller.router)
 app.include_router(group_controller.router)

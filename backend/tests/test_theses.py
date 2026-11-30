@@ -11,7 +11,7 @@ from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.services.progress_service import current_semester_id
 from tests.conftest import engine
-from tests.helpers import PDF, REASON, ask_supervisor, auth, close_registration, form_group, me, run_deletions_due, student, supervised_student, upload
+from tests.helpers import PDF, REASON, ask_supervisor, auth, close_registration, form_group, me, roll, run_deletions_due, student, supervised_student, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
 
@@ -59,9 +59,9 @@ def reopen(db):
 def close_all_and_roll(client, db, coord):
     for p in Phase:
         close(db, p)
-    res = client.post("/api/milestones/next-semester", headers=coord)
-    assert res.status_code == 200, res.json()
-    return res.json()
+    res = roll(client, coord)
+    assert res.status_code == 201, res.json()
+    return res.json()["rollover_summary"]
 
 
 def test_group_forms_when_the_supervisor_accepts(client, db):
@@ -316,7 +316,7 @@ def test_rollover_moves_students_on_and_saves_freezes(client, db, semester):
     upload(client, done)
     started_yesterday(client, db, missed)
 
-    assert client.post("/api/milestones/next-semester", headers=done).status_code == 403
+    assert roll(client, done).status_code == 403
 
     # Counted per thesis group: done's moves on, missed's is frozen.
     assert close_all_and_roll(client, db, coord) == {
@@ -342,8 +342,8 @@ def test_rollover_with_an_open_deadline_lets_groups_carry_on(client, db, semeste
     done, working = student(client, db, "done@x.com"), student(client, db, "working@x.com")
     upload(client, done)
 
-    res = client.post("/api/milestones/next-semester", headers=coord)
-    assert res.status_code == 200 and (res.json()["advanced"], res.json()["frozen"]) == (1, 0)
+    summary = roll(client, coord).json()["rollover_summary"]
+    assert (summary["advanced"], summary["frozen"]) == (1, 0)
     assert me(client, done)["phase"] == "P2"
     # The group still working to the open P1 deadline keeps its registration and the deadline, and can still hand in.
     assert user_of(client, db, working).thesis.p1_registered
@@ -358,7 +358,7 @@ def test_last_semesters_p1_groups_and_new_ones_each_get_their_own_deadline(clien
     coord = auth(client, db, "c@x.com", Role.coordinator)
     working = student(client, db, "working@x.com")
     old_due = client.get("/api/milestones", headers=working).json()["milestones"][0]["due_at"]
-    assert client.post("/api/milestones/next-semester", headers=coord).status_code == 200
+    assert roll(client, coord).status_code == 201
     new_semester = current_semester_id(db)
     fresh = student(client, db, "fresh@x.com")  # registers in the new semester
 

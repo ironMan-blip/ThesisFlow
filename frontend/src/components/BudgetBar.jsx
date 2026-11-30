@@ -2,8 +2,8 @@
 // text; this only draws them.
 export const taka = (n) => `${new Intl.NumberFormat("en-US").format(n)} BDT`;
 
-const BAR = { ok: "bg-teal-600", near: "bg-amber-500", over: "bg-red-600" };
-const WARN = { near: "alert border-amber-200 bg-amber-50 text-amber-900", over: "alert-error" };
+const BAR = { ok: "progress-primary", near: "progress-warning", over: "progress-error" };
+const WARN = { near: "alert alert-warning alert-soft", over: "alert alert-error alert-soft" };
 
 export default function BudgetBar({ summary: s }) {
   const used = Math.min(100, s.percent_used ?? 0);
@@ -17,9 +17,7 @@ export default function BudgetBar({ summary: s }) {
             <span className="font-medium tabular-nums text-zinc-800">{taka(s.committed)} of {taka(s.cap)}</span>
             <span className="tabular-nums text-zinc-500">{taka(s.remaining)} left</span>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-label="Budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={used}>
-            <div className={`h-full transition-all ${BAR[s.status]}`} style={{ width: `${used}%` }} />
-          </div>
+          <progress className={`progress h-2 ${BAR[s.status]}`} aria-label="Budget used" value={used} max={100} />
         </>
       )}
       {s.warning && <p role="status" className={WARN[s.status]}>{s.warning}</p>}

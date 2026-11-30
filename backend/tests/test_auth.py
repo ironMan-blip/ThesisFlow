@@ -136,8 +136,9 @@ def test_parallel_signup_gives_409(client, db, monkeypatch):
     # Simulate a parallel sign-up: the pre-checks see nothing, the unique constraint catches it.
     monkeypatch.setattr(auth_service, "get_by_id_number", lambda db, n: None)
     monkeypatch.setattr(auth_service, "get_by_email", lambda db, e: None)
-    r = register(client, email="x@bracu.ac.bd", role="faculty", initials="ZZ")
-    assert r.status_code == 409 and r.json()["detail"].startswith("Email, ID number or initials")
+    with pytest.raises(HTTPException) as exc:
+        auth_service.create_user(db, "x@bracu.ac.bd", "12345678", "A", "Password123", Role.faculty, approved=False, initials="ZZ")
+    assert exc.value.status_code == 409 and exc.value.detail.startswith("Email, ID number or initials")
 
 
 def test_signups_wait_for_approval(client, db):
@@ -237,6 +238,10 @@ def test_register_rejects_bad_email_and_weak_password(client):
     # A name of only spaces would give an empty first name and avatar; padding is trimmed.
     assert register(client, full_name="   ").status_code == 422
     assert register(client, full_name="  Ada Byron ").json()["full_name"] == "Ada Byron"
+    # strip() keeps zero-width and control characters; Bengali joiners stay allowed.
+    for hidden in ["\u200b", "Ada\nByron", "\u200d", "123"]:
+        assert register(client, full_name=hidden, id_number="87654321").status_code == 422, hidden
+    assert register(client, full_name="র\u200dযাব", id_number="87654321", email="b@g.bracu.ac.bd").status_code == 201
 
 
 def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_path, timelines):
@@ -578,3 +583,43 @@ def test_coordinator_id_must_be_8_digits(bad):
     # The login form only takes 8 digits, so any other coordinator ID would lock them out.
     with pytest.raises(ValueError, match="ADMIN_ID_NUMBER must be exactly 8 digits"):
         Settings(admin_id_number=bad)
+
+
+def test_register_cant_replace_a_request_the_coordinator_is_approving(tables, monkeypatch):
+    # Real sessions and commits: the race is between two transactions.
+    from datetime import datetime, timezone
+
+    from sqlalchemy import delete, text
+    from sqlalchemy.orm import Session
+
+    from app.models.user import REVIEW_WINDOW
+    from app.schemas.user import UserCreate
+    from tests.conftest import engine
+
+    with Session(engine) as setup:
+        old = User(
+            email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password_hash="x", role=Role.student,
+            approved=False, created_at=datetime.now(timezone.utc) - REVIEW_WINDOW - timedelta(minutes=1),
+        )
+        setup.add(old)
+        setup.commit()
+        uid = old.id
+    # The request expires right now: still pending to the coordinator's check, expired to the new sign-up's.
+    monkeypatch.setattr(account_service, "REVIEW_WINDOW", REVIEW_WINDOW + timedelta(hours=1))
+    again = UserCreate(email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password="Password123")
+    try:
+        with Session(engine) as coord, Session(engine) as signup:
+            account_service._pending(coord, uid).approved = True  # approving, not committed yet
+            signup.execute(text("SET lock_timeout = '300ms'"))
+            with pytest.raises(OperationalError):  # waits for the coordinator instead of deleting the request
+                auth_service.register(signup, again)
+            signup.rollback()
+            coord.commit()
+            with pytest.raises(HTTPException) as exc:
+                auth_service.register(signup, again)
+            assert exc.value.status_code == 409
+            assert signup.get(User, uid).approved
+    finally:
+        with Session(engine) as cleanup:
+            cleanup.execute(delete(User).where(User.id_number == "31313131"))
+            cleanup.commit()
