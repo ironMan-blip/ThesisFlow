@@ -332,7 +332,11 @@ def test_an_empty_semesters_table_gets_a_current_semester(client, db):
     db.execute(sql_delete(Semester))
     db.flush()
     assert client.get("/api/milestones", headers=coord).json()["registration_status"] == "not_set"
+    # No window yet: only the coordinator gets the registration card, to set it.
+    student = auth(client, db, "s@x.com", Role.student)
+    assert [client.get("/api/milestones", headers=h).json()["show_registration"] for h in (coord, student)] == [True, False]
     progress_service.ensure_semester(db)
+    assert client.get("/api/milestones", headers=student).json()["show_registration"] is True
     assert client.get("/api/milestones", headers=coord).json()["registration_status"] == "open"
     sid = client.get("/api/semesters/current", headers=coord).json()["id"]
     res = client.put("/api/milestones/registration", headers=coord,

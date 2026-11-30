@@ -125,7 +125,7 @@ export default function DeadlinePage() {
         </section>
       )}
 
-      {data && (data.can_edit || data.registration_closes_at) && (
+      {data?.show_registration && (
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">P1 registration</h2>
