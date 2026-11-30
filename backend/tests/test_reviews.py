@@ -58,3 +58,27 @@ def test_only_the_theses_own_reviewers_can_act(client, db):
     client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "hi"})
     tid = _latest(client, h)["threads"][0]["id"]
     assert client.post(f"/api/proposals/threads/{tid}/comments", headers=stranger, json={"body": "me too"}).status_code == 404
+
+
+def test_blank_looking_comments_are_refused(client, db):
+    h, sup = supervised_student(client, db, "blank@x.com")
+    upload(client, h)
+    url = f"/api/proposals/versions/{_latest(client, h)['id']}/threads"
+    for body in ("​", " ‍ ", "hi\x1b[2J"):  # zero-width only, joiner only, terminal escape
+        assert client.post(url, headers=sup, json={"section": "general", "body": body}).status_code == 422, repr(body)
+    assert client.post(url, headers=sup, json={"section": "general", "body": "Line one\nলাইন‌ দুই"}).status_code == 204
+
+
+def test_student_who_left_the_group_cannot_reply(client, db):
+    from app.models.user import User
+    from tests.helpers import me
+
+    h, sup = supervised_student(client, db, "left@x.com")
+    upload(client, h)
+    v = _latest(client, h)
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "hi"})
+    tid = _latest(client, h)["threads"][0]["id"]
+    # They sent the supervisor request (thesis.student_id), so they can still read it after leaving.
+    db.get(User, me(client, h)["id"]).thesis_id = None
+    db.flush()
+    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "still here"}).status_code == 403

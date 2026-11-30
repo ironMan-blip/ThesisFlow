@@ -15,8 +15,11 @@ MAX_FEEDBACK_CHARS = 2000
 
 def _feedback_text(v: str) -> str:
     v = v.replace("\r\n", "\n").strip()
-    if not v:
+    # strip() keeps zero-width and control characters, so "​" alone would post a blank-looking comment.
+    if not any(c.isprintable() and not c.isspace() for c in v):
         raise ValueError("can't be empty")
+    if not all(c.isprintable() or c in "‌‍\n\t" for c in v):
+        raise ValueError("must not contain hidden or control characters")
     if len(v) > MAX_FEEDBACK_CHARS:
         raise ValueError(f"must be at most {MAX_FEEDBACK_CHARS} characters")
     return v

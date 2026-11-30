@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
-from app.models.user import User
+from app.models.user import Role, User
 from app.services import thesis_service
 
 
@@ -16,6 +16,9 @@ def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Th
     thesis = version and db.scalar(select(Thesis).where(Thesis.id == version.proposal.thesis_id).with_for_update())
     if thesis is None or not thesis_service.can_view(user, thesis):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
+    if user.role == Role.student and user.thesis_id != thesis.id:
+        # can_view lets the student who sent the request read a group they left; writing needs current membership.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You're no longer in this thesis group")
     if thesis.status != ThesisStatus.active:
         raise HTTPException(status.HTTP_409_CONFLICT, "This thesis is archived, so its review is closed")
     return thesis
