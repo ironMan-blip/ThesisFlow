@@ -66,6 +66,12 @@ def create_user(
 def register(db: Session, data: UserCreate) -> User:
     # Every sign-up waits for the coordinator to approve before the user can log in.
     now = datetime.now(timezone.utc)
+    # Locked, so a coordinator approving one of these at the same moment is either seen here as approved, or
+    # finds it gone; never an approved account deleted, or a 500 from approving a deleted row.
+    clash = (User.id_number == data.id_number) | (User.email == data.email.lower())
+    if data.initials:
+        clash |= User.initials == data.initials
+    db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
     existing = {u.id: u for u in (get_by_id_number(db, data.id_number), get_by_email(db, data.email)) if u}
     if any(u.approved or now < u.created_at + REVIEW_WINDOW for u in existing.values()):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.

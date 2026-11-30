@@ -32,7 +32,10 @@ def pending_registrations(db: Session) -> list[User]:
 
 
 def _pending(db: Session, user_id: int) -> User:
-    user = db.scalar(_registrations().where(User.id == user_id))
+    # Row lock: register() may be replacing this request as it expires; whoever locks second sees the other's result.
+    user = db.scalar(
+        _registrations().where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+    )
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No pending registration request with that id")
     return user

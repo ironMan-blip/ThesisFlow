@@ -582,3 +582,43 @@ def test_coordinator_id_must_be_8_digits(bad):
     # The login form only takes 8 digits, so any other coordinator ID would lock them out.
     with pytest.raises(ValueError, match="ADMIN_ID_NUMBER must be exactly 8 digits"):
         Settings(admin_id_number=bad)
+
+
+def test_register_cant_replace_a_request_the_coordinator_is_approving(tables, monkeypatch):
+    # Real sessions and commits: the race is between two transactions.
+    from datetime import datetime, timezone
+
+    from sqlalchemy import delete, text
+    from sqlalchemy.orm import Session
+
+    from app.models.user import REVIEW_WINDOW
+    from app.schemas.user import UserCreate
+    from tests.conftest import engine
+
+    with Session(engine) as setup:
+        old = User(
+            email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password_hash="x", role=Role.student,
+            approved=False, created_at=datetime.now(timezone.utc) - REVIEW_WINDOW - timedelta(minutes=1),
+        )
+        setup.add(old)
+        setup.commit()
+        uid = old.id
+    # The request expires right now: still pending to the coordinator's check, expired to the new sign-up's.
+    monkeypatch.setattr(account_service, "REVIEW_WINDOW", REVIEW_WINDOW + timedelta(hours=1))
+    again = UserCreate(email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password="Password123")
+    try:
+        with Session(engine) as coord, Session(engine) as signup:
+            account_service._pending(coord, uid).approved = True  # approving, not committed yet
+            signup.execute(text("SET lock_timeout = '300ms'"))
+            with pytest.raises(OperationalError):  # waits for the coordinator instead of deleting the request
+                auth_service.register(signup, again)
+            signup.rollback()
+            coord.commit()
+            with pytest.raises(HTTPException) as exc:
+                auth_service.register(signup, again)
+            assert exc.value.status_code == 409
+            assert signup.get(User, uid).approved
+    finally:
+        with Session(engine) as cleanup:
+            cleanup.execute(delete(User).where(User.id_number == "31313131"))
+            cleanup.commit()
