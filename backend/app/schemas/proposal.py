@@ -157,7 +157,8 @@ class ProposalOut(BaseModel):
     title_change_block: str | None = None  # why a change can't be requested now; None when it can (or no thesis)
     title_change_days: int = TITLE_CHANGE_WINDOW.days
     max_feedback_chars: int = MAX_FEEDBACK_CHARS
-    review_open: bool = False  # an active thesis: its latest version can be reviewed and open comments replied to
+    review_open: bool = False  # an active, unfrozen thesis: open comments take replies
+    review_version_id: int | None = None  # the version that takes a decision and new comments (review_service.review_state)
 
     @model_validator(mode="after")
     def _mark_versions(self):

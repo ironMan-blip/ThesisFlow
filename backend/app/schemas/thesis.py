@@ -48,7 +48,8 @@ class ThesisDetailOut(ThesisOut):
     title_change_request: TitleChangeOut | None = None  # a change waiting for the supervisor
     is_supervisor: bool = False  # the viewer is the supervisor (not the co-supervisor): decides title changes and deferral
     can_defer: bool = False  # supervisor only: can set (P3 submitted this semester) or undo a pending deferral
-    review_open: bool = False  # an active thesis: its latest version can be reviewed and open comments replied to
+    review_open: bool = False  # an active, unfrozen thesis: open comments take replies
+    review_version_id: int | None = None  # the version that takes a decision and new comments (review_service.review_state)
     max_feedback_chars: int = MAX_FEEDBACK_CHARS
 
     @model_validator(mode="after")

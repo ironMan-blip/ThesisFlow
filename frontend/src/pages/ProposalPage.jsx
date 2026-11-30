@@ -131,7 +131,7 @@ export default function ProposalPage() {
                       <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                     </div>
                   </div>
-                  <Review v={v} open={proposal.review_open} maxChars={proposal.max_feedback_chars}
+                  <Review v={v} open={proposal.review_open} target={proposal.review_version_id} maxChars={proposal.max_feedback_chars}
                     run={review.run} busy={review.busy} reload={reload} />
                 </li>
               ))}

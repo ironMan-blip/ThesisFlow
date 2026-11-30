@@ -82,3 +82,56 @@ def test_student_who_left_the_group_cannot_reply(client, db):
     db.get(User, me(client, h)["id"]).thesis_id = None
     db.flush()
     assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "still here"}).status_code == 403
+
+
+def _thesis(client, db, h):
+    from app.models.user import User
+    from tests.helpers import me
+
+    return db.get(User, me(client, h)["id"]).thesis
+
+
+def test_frozen_group_review_is_closed(client, db):
+    from datetime import datetime, timezone
+
+    h, sup = supervised_student(client, db, "frozen@x.com")
+    upload(client, h)
+    v = _latest(client, h)
+    url = f"/api/proposals/versions/{v['id']}"
+    client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "hi"})
+    tid = _latest(client, h)["threads"][0]["id"]
+    _thesis(client, db, h).frozen_at = datetime.now(timezone.utc)
+    db.flush()
+    mine = client.get("/api/proposals/mine", headers=h).json()
+    assert (mine["review_open"], mine["review_version_id"]) == (False, None)
+    row = client.get("/api/theses", headers=sup).json()[0]
+    assert (row["review_open"], row["review_version_id"]) == (False, None)
+    assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
+    assert client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "more"}).status_code == 409
+    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "reply"}).status_code == 409
+    assert client.post(f"/api/proposals/threads/{tid}/resolve", headers=sup).status_code == 409
+
+
+def test_earlier_phase_version_takes_no_decision(client, db):
+    from datetime import datetime, timezone
+
+    from app.models.milestone import Phase
+
+    h, sup = supervised_student(client, db, "moved@x.com")
+    upload(client, h)
+    v = _latest(client, h)
+    assert client.get("/api/proposals/mine", headers=h).json()["review_version_id"] == v["id"]
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "hi"})
+    tid = _latest(client, h)["threads"][0]["id"]
+    thesis = _thesis(client, db, h)
+    thesis.phase, thesis.phase_started_at = Phase.P2, datetime.now(timezone.utc)  # what the rollover does
+    db.flush()
+    mine = client.get("/api/proposals/mine", headers=h).json()
+    assert (mine["review_open"], mine["review_version_id"]) == (True, None)
+    row = client.get("/api/theses", headers=sup).json()[0]
+    assert (row["review_open"], row["review_version_id"]) == (True, None)
+    url = f"/api/proposals/versions/{v['id']}"
+    assert client.put(f"{url}/review", headers=sup, json={"status": "rejected", "note": "too late"}).status_code == 409
+    assert client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "more"}).status_code == 409
+    # Open comments on the old version still take replies.
+    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "fixed in P2"}).status_code == 204

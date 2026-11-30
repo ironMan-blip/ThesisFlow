@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
-from app.services import thesis_service
+from app.services import progress_service, thesis_service
 
 
 def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Thesis:
@@ -21,14 +21,36 @@ def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Th
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You're no longer in this thesis group")
     if thesis.status != ThesisStatus.active:
         raise HTTPException(status.HTTP_409_CONFLICT, "This thesis is archived, so its review is closed")
+    if progress_service.thesis_standing(db, thesis).frozen:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This group is frozen, so its review is closed")
     return thesis
 
 
-def _require_latest(db: Session, version: ProposalVersion) -> None:
+def _in_current_phase(thesis: Thesis, version: ProposalVersion) -> bool:
+    # Same rule as progress_service.phase_uploads: last semester's P3 upload doesn't count for a deferred P3 either.
+    return version.phase == thesis.phase and version.created_at >= thesis.phase_started_at
+
+
+def review_state(db: Session, thesis: Thesis, s: progress_service.Standing | None = None) -> tuple[bool, int | None]:
+    """(open, version id) for the pages. open: an active, unfrozen thesis, so open comments take replies. The version is
+    the one a reviewer can decide on or comment on: the latest, if it was uploaded for the group's current phase.
+    s: the group's standing, if the caller already has it (see progress_service.group_standing)."""
+    if thesis.status != ThesisStatus.active or (s or progress_service.thesis_standing(db, thesis)).frozen:
+        return False, None
+    latest = thesis.versions[0] if thesis.versions else None
+    return True, latest.id if latest is not None and _in_current_phase(thesis, latest) else None
+
+
+def _require_latest(db: Session, thesis: Thesis, version: ProposalVersion) -> None:
     # Under the thesis lock, which uploads also take, so a new version can't land between this check and the write.
     latest = db.scalar(select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == version.proposal_id))
     if version.version_no != latest:
         raise HTTPException(status.HTTP_409_CONFLICT, "A newer version was uploaded, so review that one instead")
+    if not _in_current_phase(thesis, version):
+        # The group moved on: a decision on the old phase's proposal would change a result already counted.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This version is from an earlier phase, so its review is closed. Review the group's next upload"
+        )
 
 
 def review(db: Session, user: User, version_id: int, decision: ReviewStatus, note: str | None) -> None:
@@ -37,7 +59,7 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
     thesis = _open_thesis(db, user, version)
     if thesis.supervisor_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the supervisor decides on a proposal")
-    _require_latest(db, version)
+    _require_latest(db, thesis, version)
     version.review_status, version.review_note, version.reviewed_at = decision, note, datetime.now(timezone.utc)
     db.commit()
 
@@ -45,8 +67,8 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
 def open_thread(db: Session, user: User, version_id: int, section: ProposalSection, body: str) -> None:
     """A supervisor or joined co-supervisor comments on one section of the latest version."""
     version = db.get(ProposalVersion, version_id)
-    _open_thesis(db, user, version)  # can_view limits faculty to their own theses
-    _require_latest(db, version)
+    thesis = _open_thesis(db, user, version)  # can_view limits faculty to their own theses
+    _require_latest(db, thesis, version)
     db.add(FeedbackThread(version_id=version.id, section=section, comments=[FeedbackComment(author_id=user.id, body=body)]))
     db.commit()
 

@@ -152,7 +152,7 @@ export default function ThesesPage() {
                         <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                       </div>
                       </div>
-                      <Review v={v} open={t.review_open} reviewer supervisor={t.is_supervisor} maxChars={t.max_feedback_chars}
+                      <Review v={v} open={t.review_open} target={t.review_version_id} reviewer supervisor={t.is_supervisor} maxChars={t.max_feedback_chars}
                         run={run} busy={busy} reload={load} />
                     </li>
                   ))}

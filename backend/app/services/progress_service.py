@@ -208,6 +208,12 @@ def standings(db: Session, students: list[User]) -> dict[int, Standing]:
     }
 
 
+def group_standing(thesis: Thesis, member: Standing) -> Standing:
+    """thesis_standing from a member's standing (see standings) with no queries: members share the group's deadline.
+    Leaves out the member's own restart request."""
+    return _thesis_standing(thesis, member.template, member.group_milestone, _now())
+
+
 def _standing(user: User, template: MilestoneTemplate | None, gm: GroupMilestone | None, now: datetime) -> Standing:
     # A live thesis only: a completed one has nothing due.
     s = _thesis_standing(user.thesis, template, gm, now) if user.phase else Standing(template, gm)

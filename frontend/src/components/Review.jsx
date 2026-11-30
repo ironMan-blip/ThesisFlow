@@ -24,9 +24,10 @@ export function ReviewBadge({ status }) {
   return <span className={`badge badge-sm ${tone}`}>{label}</span>;
 }
 
-// open: the API's review_open. reviewer: faculty on this thesis; supervisor: may decide. reload: refetch the page data.
-export function Review({ v, open, reviewer = false, supervisor = false, maxChars, run, busy, reload }) {
-  const latest = open && v.is_latest;
+// open: the API's review_open. target: its review_version_id, the one version that takes a decision and new comments.
+// reviewer: faculty on this thesis; supervisor: may decide. reload: refetch the page data.
+export function Review({ v, open, target, reviewer = false, supervisor = false, maxChars, run, busy, reload }) {
+  const latest = open && v.id === target;
   if (!v.threads.length && !v.review_note && !(reviewer && latest)) return null;
 
   // Sends the form, then clears it and reloads; a failed send keeps what was typed.

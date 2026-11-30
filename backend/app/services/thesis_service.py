@@ -255,6 +255,8 @@ def decide(db: Session, member: User, thesis_id: int, accept: bool, co_superviso
 
 def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
     """Faculty: theses they supervise or co-supervise, archived ones included. Pending requests are not theses yet."""
+    from app.services import review_service  # review_service uses this module, so import at call time
+
     query = (
         select(Thesis)
         .where(Thesis.status != ThesisStatus.pending)
@@ -282,7 +284,9 @@ def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
     for t in theses:
         row = ThesisDetailOut.model_validate(t)
         row.is_supervisor = t.supervisor_id == user.id
-        row.review_open = t.status == ThesisStatus.active
+        member = t.members and standings.get(t.members[0].id)
+        group = member and progress_service.group_standing(t, member)
+        row.review_open, row.review_version_id = review_service.review_state(db, t, group or None)
         pending = [c for c in t.title_changes if c.status == "pending"]
         row.title_change_request = pending and TitleChangeOut.model_validate(pending[0]) or None
         # Deferral is the supervisor's call for now (panel members later).
