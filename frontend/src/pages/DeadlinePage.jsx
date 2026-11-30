@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { Alerts, ConfirmDialog, PageHeader, Skeleton } from "../components/ui";
+import { Alerts, PageHeader, Skeleton } from "../components/ui";
 import { when } from "../format";
 import { useAction } from "../useAction";
+import SemesterSetup from "./SemesterSetup";
 
 // status -> [label, badge tone, timeline dot]
 const STATUS = {
@@ -33,11 +34,11 @@ function Countdown({ ms }) {
 
 export default function DeadlinePage() {
   const [data, setData] = useState(null);
-  const [confirming, setConfirming] = useState(false);
   const [offset, setOffset] = useState(0); // server clock minus browser clock
   const [semesterId, setSemesterId] = useState(null); // coordinator: whose deadlines to show; null = current semester
   const [now, setNow] = useState(Date.now());
-  const { busy: saving, error, notice, setError, run, clear } = useAction(); // busy key is the phase being saved
+  const action = useAction(); // shared with SemesterSetup
+  const { busy: saving, error, notice, setError, run, clear } = action; // busy key is the phase being saved
 
   const show = useCallback((res) => {
     setData(res);
@@ -101,25 +102,14 @@ export default function DeadlinePage() {
     if (reachedZero) load();
   }, [reachedZero, load]);
 
-  const nextSemester = () => {
-    setConfirming(false);
-    run("semester", async () => {
-      const r = await api("/milestones/next-semester", { method: "POST" });
-      setSemesterId(null);
-      show(await api("/milestones"));
-      return `New semester started. Thesis groups: ${r.advanced} moved to the next phase, ${r.completed} completed, ${r.deferred} deferred, ${r.cancelled} cancelled, ${r.frozen} frozen. Students restarted at P1: ${r.restarted}. Set the new deadlines above.`;
-    });
+  // A new semester was created: show its (current) deadlines.
+  const semesterCreated = async () => {
+    setSemesterId(null);
+    show(await api("/milestones"));
   };
 
-  return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Deadlines"
-        intro="Each phase has a due date and a grace time. Work handed in during the grace time loses marks for every late day; after it ends, uploads close."
-      />
-
-      <Alerts error={error} notice={notice} floating onDismiss={clear} />
-
+  const deadlines = (
+    <>
       {data?.can_edit && (
         <section className="card flex flex-wrap items-end justify-between gap-4 p-6">
           <p className="max-w-prose text-sm text-zinc-600">
@@ -238,30 +228,33 @@ export default function DeadlinePage() {
           })}
         </ol>
       )}
+    </>
+  );
 
-      {/* Last on the page: it can't be undone, so it shouldn't be the first thing a coordinator reaches. */}
-      {data?.can_edit && (
-        <section className="card flex flex-wrap items-center justify-between gap-4 p-6 ring-red-200">
-          <div className="max-w-prose">
-            <h2 className="font-semibold text-red-800">End this semester</h2>
-            <p className="mt-1 text-sm text-zinc-600">
-              Thesis groups that submitted move to their next phase, P3 theses are completed or deferred (a second deferral
-              cancels the thesis), groups that missed a closed deadline are frozen, and approved restarts start fresh.
-              Deadlines are kept: groups still working to last semester's deadline carry on with it. Set the new
-              semester's deadlines afterwards.
-              P1 registration then opens for one week, unless you set other dates.
-            </p>
-          </div>
-          <button onClick={() => setConfirming(true)} disabled={saving === "semester"} className="btn-danger">
-            {saving === "semester" ? "Starting…" : "Start next semester"}
-          </button>
-        </section>
+  return (
+    <div className="space-y-8">
+      {data?.can_edit ? (
+        <PageHeader
+          title="Semester & deadlines"
+          intro="Open or close each workflow step, set P1 registration and the P1, P2 and P3 deadlines, and start the next semester."
+          help={[
+            "Only one semester is active at a time (the most recently created semester).",
+            "Closing a step immediately prevents students or faculty from performing actions in that stage.",
+            "Each phase has a due date and a grace time. Work handed in during the grace time loses marks for every late day; after it ends, uploads close.",
+            "Creating a semester moves every student on and cannot be undone, so create it after all grace periods end.",
+          ]}
+        />
+      ) : (
+        <PageHeader
+          title="Deadlines"
+          intro="Each phase has a due date and a grace time. Work handed in during the grace time loses marks for every late day; after it ends, uploads close."
+        />
       )}
 
-      <ConfirmDialog open={confirming} title="Start the next semester?" confirm="Yes, start it" danger
-        onCancel={() => setConfirming(false)} onConfirm={nextSemester}>
-        This moves every student on. This semester's deadlines are kept for the groups still working to them. It cannot be undone.
-      </ConfirmDialog>
+      <Alerts error={error} notice={notice} floating onDismiss={clear} />
+
+      {/* Creating a semester can't be undone, so SemesterSetup puts that form after the deadlines. */}
+      {data?.can_edit ? <SemesterSetup action={action} onCreated={semesterCreated}>{deadlines}</SemesterSetup> : deadlines}
     </div>
   );
 }

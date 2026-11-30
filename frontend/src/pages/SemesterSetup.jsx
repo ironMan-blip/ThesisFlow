@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { Alerts, ConfirmDialog, PageHeader, Skeleton } from "../components/ui";
+import { ConfirmDialog, Skeleton } from "../components/ui";
 import { when } from "../format";
-import { useAction } from "../useAction";
 
 const DEFAULT_STEPS = [
   { key: "form_group", label: "Form group", defaultOpen: true },
@@ -13,11 +12,13 @@ const DEFAULT_STEPS = [
   { key: "defense", label: "Final defense", defaultOpen: false },
 ];
 
-export default function SemesterSetupPage() {
+// Coordinator part of the Deadlines page: `children` (the deadlines) render between the step controls and the
+// irreversible "Create new semester" form. `action` is the page's useAction, so the page shows one set of alerts.
+export default function SemesterSetup({ action, onCreated, children }) {
   const [current, setCurrent] = useState(null);
   const [history, setHistory] = useState([]);
   const [pendingCreate, setPendingCreate] = useState(null);
-  const { busy, error, notice, setError, run, clear } = useAction();
+  const { busy, setError, run } = action;
 
   const load = useCallback(async () => {
     const [cur, list] = await Promise.all([
@@ -91,7 +92,7 @@ export default function SemesterSetupPage() {
         body: payload,
       });
       form?.reset();
-      await load();
+      await Promise.all([load(), onCreated()]);
       if (created.rollover_summary) {
         const r = created.rollover_summary;
         return `Created "${created.name}" and rolled over students (${r.advanced} advanced, ${r.completed} completed, ${r.deferred} deferred, ${r.frozen} frozen, ${r.restarted} restarted).`;
@@ -101,19 +102,7 @@ export default function SemesterSetupPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Semester setup"
-        intro="Create a semester and open or close each step of the thesis workflow (group formation, supervisor selection, P1, P2, P3, and defense)."
-        help={[
-          "Only one semester is active at a time (the most recently created semester).",
-          "Closing a step immediately prevents students or faculty from performing actions in that stage.",
-          "Enable 'Advance active groups from previous semester' when starting a new term after all grace periods end.",
-        ]}
-      />
-
-      <Alerts error={error} notice={notice} floating onDismiss={clear} />
-
+    <>
       {!current ? (
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : (
@@ -125,12 +114,8 @@ export default function SemesterSetupPage() {
                   <h2 className="text-xl font-semibold">{current.name}</h2>
                   <span className="badge bg-teal-50 text-teal-800 ring-teal-600/20">Active semester</span>
                 </div>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Started {when(current.started_at)}
-                  {current.registration_opens_at && current.registration_closes_at && (
-                    <> · P1 registration: {when(current.registration_opens_at)} to {when(current.registration_closes_at)}</>
-                  )}
-                </p>
+                {/* P1 registration dates are shown and edited in the P1 registration card below. */}
+                <p className="mt-1 text-sm text-zinc-500">Started {when(current.started_at)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -189,6 +174,8 @@ export default function SemesterSetupPage() {
               </ul>
             </div>
           </section>
+
+          {children}
 
           <form onSubmit={handleCreateSubmit} className="card space-y-5 p-6">
             <div>
@@ -280,6 +267,6 @@ export default function SemesterSetupPage() {
       >
         This will advance submitted thesis groups to their next phase, freeze groups that missed a closed deadline, keep every deadline, and start "{pendingCreate?.payload.name}". This cannot be undone.
       </ConfirmDialog>
-    </div>
+    </>
   );
 }
