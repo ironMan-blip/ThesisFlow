@@ -455,3 +455,15 @@ def test_title_and_abstract_must_be_visible_text(client, db, title, abstract):
 def test_abstract_keeps_line_breaks_and_bengali_joiners(client, db):
     h = student(client, db, "s@x.com")
     assert upload(client, h, title="ক্‍ষ Study", abstract="First line\n\tSecond line").status_code == 201
+
+
+def test_title_saved_before_the_visible_text_rule_still_uploads_and_can_be_changed(client, db):
+    from app.models.thesis import Thesis
+
+    h, sup = supervised_student(client, db, "s@x.com")
+    assert upload(client, h).status_code == 201
+    legacy = "My thesis\u200b"  # saved before the rule existed
+    db.execute(update(Thesis).where(Thesis.id == db.get(User, me(client, h)["id"]).thesis_id).values(title=legacy))
+    assert upload(client, h, title=legacy).status_code == 201  # matches the saved title, so not stuck
+    assert _ask_title(client, h, "\u200b").status_code == 422
+    assert _ask_title(client, h, "My thesis").status_code == 201

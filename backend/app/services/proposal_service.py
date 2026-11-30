@@ -103,13 +103,18 @@ def _clean(title: str, abstract: str) -> tuple[str, str]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Title must be 1 to 255 characters")
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Abstract must be 1 to {MAX_ABSTRACT_CHARS} characters")
+    return title, abstract
+
+
+def _require_visible(title: str, abstract: str) -> None:
+    # Only where a title is set (first upload, title change). Later uploads must match the saved title exactly,
+    # so one saved before this rule still uploads, and the group can change it to a clean one.
     for name, text, extra in (("Title", title, ""), ("Abstract", abstract, "\n\t")):
         if not _visible(text, extra):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"{name} must contain letters or digits and no hidden or control characters",
             )
-    return title, abstract
 
 
 def _visible(text: str, extra: str) -> bool:
@@ -298,6 +303,8 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         raise HTTPException(status.HTTP_409_CONFLICT, block)
     title, abstract = _clean(title, abstract)
     _check_title(user.thesis, title, abstract)  # before storing the file, so a wrong title fails fast
+    if user.thesis is None or user.thesis.title is None:
+        _require_visible(title, abstract)  # this upload sets them; if another sets them first, _check_title below holds
     _check_version_cap(db, user)  # also before storing: a student at the cap can't make the server save and scan files
 
     stored, size, sha256 = _save_pdf(file)
@@ -357,6 +364,7 @@ def request_title_change(db: Session, user: User, title: str, abstract: str) -> 
     """Student: ask the supervisor to change the thesis title and abstract. Only one change is ever approved, and the
     supervisor has TITLE_CHANGE_WINDOW to accept it."""
     title, abstract = _clean(title, abstract)
+    _require_visible(title, abstract)
     thesis = _lock_thesis(db, user)
     if thesis is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Form a thesis group first")
