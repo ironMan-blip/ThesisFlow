@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.group import MIN_MEMBERS, Group, GroupMember
 from app.models.milestone import Phase
-from app.models.proposal import Proposal
+from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalVersion
 from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.proposal import TitleChangeOut
@@ -261,7 +261,8 @@ def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
         .order_by(Thesis.id.desc())
         # One query each, not one per thesis.
         .options(
-            selectinload(Thesis.proposal).selectinload(Proposal.versions),
+            selectinload(Thesis.proposal).selectinload(Proposal.versions).selectinload(ProposalVersion.threads)
+            .selectinload(FeedbackThread.comments).selectinload(FeedbackComment.author),
             selectinload(Thesis.members),
             selectinload(Thesis.group),
             selectinload(Thesis.supervisor),
@@ -281,6 +282,7 @@ def list_theses(db: Session, user: User) -> list[ThesisDetailOut]:
     for t in theses:
         row = ThesisDetailOut.model_validate(t)
         row.is_supervisor = t.supervisor_id == user.id
+        row.review_open = t.status == ThesisStatus.active
         pending = [c for c in t.title_changes if c.status == "pending"]
         row.title_change_request = pending and TitleChangeOut.model_validate(pending[0]) or None
         # Deferral is the supervisor's call for now (panel members later).

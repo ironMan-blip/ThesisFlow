@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, download, upload } from "../api/client";
 import { Alerts, EmptyState, Icon, ICONS, PageHeader, Skeleton, VersionInfo } from "../components/ui";
+import { Review, ReviewBadge } from "../components/Review";
 import { when } from "../format";
 import { useAction } from "../useAction";
 
@@ -9,6 +10,9 @@ export default function ProposalPage() {
   const [fileName, setFileName] = useState("");
   const [progress, setProgress] = useState(0); // share of the file sent, 0 to 1
   const { busy, error, notice, setError, run } = useAction();
+  const review = useAction(); // replies to the supervisor's comments, with their own messages beside the versions
+
+  const reload = async () => setProposal(await api("/proposals/mine"));
 
   useEffect(() => {
     api("/proposals/mine").then(setProposal).catch((err) => setError(err.message));
@@ -35,6 +39,7 @@ export default function ProposalPage() {
       <PageHeader title="Proposal" intro="Upload a new version of your proposal and see everything you have handed in." help={[
         "Each upload is saved as a new version of your current phase, under your thesis ID. Every version is kept.",
         "Your latest upload is your submission. If it was on time, it is final once the due date passes; otherwise you can still upload during grace. Versions can't be deleted.",
+        "Your supervisor reviews your latest version: they comment on sections, which you can reply to, and approve it, ask for changes or reject it.",
       ]} />
 
       <div className="grid items-start gap-6 lg:grid-cols-5">
@@ -118,14 +123,22 @@ export default function ProposalPage() {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {proposal.versions.map((v) => (
-                <li key={v.id} className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <VersionInfo v={v} abstract />
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                <li key={v.id} className="px-6 py-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <VersionInfo v={v} abstract />
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <ReviewBadge status={v.review_status} />
+                      <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                    </div>
                   </div>
+                  <Review v={v} open={proposal.review_open} maxChars={proposal.max_feedback_chars}
+                    run={review.run} busy={review.busy} reload={reload} />
                 </li>
               ))}
             </ul>
+          )}
+          {(review.error || review.notice) && (
+            <div className="border-t border-zinc-200 px-6 py-4"><Alerts error={review.error} notice={review.notice} onDismiss={review.clear} /></div>
           )}
         </section>
       </div>

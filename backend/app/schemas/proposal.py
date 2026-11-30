@@ -2,13 +2,81 @@ from datetime import datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, computed_field, field_validator, model_validator
 
 from app.config import settings
 from app.models.milestone import Phase
+from app.models.proposal import ProposalSection, ReviewStatus
 from app.models.thesis import TITLE_CHANGE_WINDOW
 
 MAX_ABSTRACT_CHARS = 5000
+MAX_FEEDBACK_CHARS = 2000
+
+
+def _feedback_text(v: str) -> str:
+    v = v.replace("\r\n", "\n").strip()
+    if not v:
+        raise ValueError("can't be empty")
+    if len(v) > MAX_FEEDBACK_CHARS:
+        raise ValueError(f"must be at most {MAX_FEEDBACK_CHARS} characters")
+    return v
+
+
+class FeedbackCommentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    body: str
+    created_at: datetime
+    author_name: str | None  # None once the author's account is deleted
+    author_is_student: bool
+
+
+class FeedbackThreadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    section: ProposalSection
+    resolved: bool
+    created_at: datetime
+    comments: list[FeedbackCommentOut]  # oldest first; the first is the reviewer's comment
+
+
+class ReviewIn(BaseModel):
+    status: ReviewStatus
+    note: str | None = None  # required to ask for changes or reject
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str | None) -> str | None:
+        return _feedback_text(v) if v is not None and v.strip() else None
+
+    @model_validator(mode="after")
+    def _note_needed(self):
+        if self.status == ReviewStatus.pending:
+            raise ValueError("Choose approve, ask for changes or reject")
+        if self.status != ReviewStatus.approved and self.note is None:
+            raise ValueError("Say what must change, or why it is rejected")
+        return self
+
+
+class ThreadIn(BaseModel):
+    section: ProposalSection
+    body: str
+
+    @field_validator("body")
+    @classmethod
+    def _body(cls, v: str) -> str:
+        return _feedback_text(v)
+
+
+class CommentIn(BaseModel):
+    body: str
+
+    @field_validator("body")
+    @classmethod
+    def _body(cls, v: str) -> str:
+        return _feedback_text(v)
 
 
 class ProposalVersionOut(BaseModel):
@@ -26,6 +94,10 @@ class ProposalVersionOut(BaseModel):
     # Set by mark_versions: differs from the version before it, i.e. the first upload after an approved title change.
     title_changed: bool = False
     abstract_changed: bool = False
+    review_status: ReviewStatus
+    review_note: str | None
+    reviewed_at: datetime | None
+    threads: list[FeedbackThreadOut]
 
     @computed_field
     @property
@@ -81,6 +153,8 @@ class ProposalOut(BaseModel):
     can_request_title_change: bool = False  # the one approved change isn't used and no request is waiting
     title_change_block: str | None = None  # why a change can't be requested now; None when it can (or no thesis)
     title_change_days: int = TITLE_CHANGE_WINDOW.days
+    max_feedback_chars: int = MAX_FEEDBACK_CHARS
+    review_open: bool = False  # an active thesis: its latest version can be reviewed and open comments replied to
 
     @model_validator(mode="after")
     def _mark_versions(self):

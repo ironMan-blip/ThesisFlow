@@ -56,6 +56,11 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Group members and coordinator can view and download versions.
 - Uploads on one thesis are locked so version numbers never clash.
 
+**Proposal review**
+- Supervisor and joined co-supervisor comment on a section of the latest version (general, abstract, problem statement, objectives, methodology, timeline, references); group members reply.
+- The supervisor approves the latest version, asks for changes or rejects it (a note is required for the last two).
+- A new upload starts at "Awaiting review"; older versions keep their decision and comments.
+
 **Expenses**
 - A thesis group logs its costs (GPU or cloud time, datasets, hardware, printing) with an optional receipt (PDF, PNG or JPG, up to 5 MB); receipts are virus-scanned and PDFs checked like proposals.
 - The coordinator sets one budget cap per group; a group is warned from 80% of it and an expense that would pass it is refused.
@@ -257,6 +262,13 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
 - Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV. Supervisors see a count badge for expenses waiting for them.
 
+### 11. Proposal review (F13)
+
+- On **Theses**, the thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students reply on **Proposal**, reviewers reply on **Theses**. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
+- Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). The decision can be changed while the version is the latest. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
+- The decision is a record for the group: it does not move phases or block uploads.
+- Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
+
 ## How it works
 
 ### Data model
@@ -266,7 +278,9 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`, `deletion_requested_by_id`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
 | `theses` | A thesis group: `student_id`, `supervisor_id`, `co_supervisor_id`, `co_supervisor_accepted` (by them), `co_supervisor_approved` (by the supervisor), `status`, `deferrals`, `defer_pending`, `p1_registered`. `code` is the thesis ID shown to users: `T` + 8 random digits (unique), issued at P1 registration. |
 | `proposals` | One per thesis, made on its first upload. |
-| `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, SHA-256, uploader, time. |
+| `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, uploader, time, and the supervisor's review: `review_status` (`pending`, `approved`, `changes_requested`, `rejected`), `review_note`, `reviewed_at`. |
+| `feedback_threads` | A review comment on one `section` of a version (`version_id`), and whether it is `resolved`. |
+| `feedback_comments` | One message in a thread: the opening comment or a reply, with `author_id` (`SET NULL` on account deletion) and `body`. |
 | `semesters` | One row per semester; the newest is the current one. Its `started_at` opens the one-week P1 registration. |
 | `milestone_templates` | The deadline for each phase and semester (one row per phase and semester): due time, grace days, penalty per day. `theses.deadline_semester_id` says which semester's deadline a group works to (empty = the current one). |
 | `group_milestones` | A thesis group's milestone for its phase in one semester: `submitted_at` and an optional `extended_due_at` (for future deadline extensions, F15). |
@@ -385,6 +399,10 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/proposals/mine/title-change` (`{title, abstract}`) | student (own thesis) |
 | POST / DELETE | `/api/proposals/title-changes/{id}[/approve]` (approve or reject within 3 days) | the thesis's supervisor |
 | GET | `/api/proposals/versions/{id}/file` | student (own), the thesis's supervisor and joined co-supervisor |
+| PUT | `/api/proposals/versions/{id}/review` (`{status, note}`: latest version only) | the thesis's supervisor |
+| POST | `/api/proposals/versions/{id}/threads` (`{section, body}`: latest version only) | the thesis's supervisor and joined co-supervisor |
+| POST | `/api/proposals/threads/{id}/comments` (`{body}`) | the thesis's students, supervisor and joined co-supervisor |
+| POST | `/api/proposals/threads/{id}/resolve` | the thesis's supervisor and joined co-supervisor |
 | GET | `/api/expenses/mine` (the group's expenses, budget summary and flags) | student |
 | POST | `/api/expenses/mine` (form: `category`, `description`, `amount`, `spent_on`, optional `receipt` file) | student, own active thesis |
 | PUT / DELETE | `/api/expenses/mine/{id}` (edit or delete while waiting; a new `receipt` replaces the old) | student, own thesis |

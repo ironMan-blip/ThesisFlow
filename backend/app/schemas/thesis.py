@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from app.models.milestone import Phase
 from app.models.thesis import ThesisStatus
 from app.models.user import Role
-from app.schemas.proposal import ProposalVersionOut, TitleChangeOut, mark_versions
+from app.schemas.proposal import MAX_FEEDBACK_CHARS, ProposalVersionOut, TitleChangeOut, mark_versions
 
 
 class PersonOut(BaseModel):
@@ -48,6 +48,8 @@ class ThesisDetailOut(ThesisOut):
     title_change_request: TitleChangeOut | None = None  # a change waiting for the supervisor
     is_supervisor: bool = False  # the viewer is the supervisor (not the co-supervisor): decides title changes and deferral
     can_defer: bool = False  # supervisor only: can set (P3 submitted this semester) or undo a pending deferral
+    review_open: bool = False  # an active thesis: its latest version can be reviewed and open comments replied to
+    max_feedback_chars: int = MAX_FEEDBACK_CHARS
 
     @model_validator(mode="after")
     def _mark_versions(self):

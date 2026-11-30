@@ -93,6 +93,7 @@ def get_mine(db: Session, user: User) -> ProposalOut:
         title_change=latest and TitleChangeOut.model_validate(latest),
         can_request_title_change=thesis is not None and title_block is None,
         title_change_block=title_block,
+        review_open=thesis is not None and thesis.status == ThesisStatus.active,
     )
 
 

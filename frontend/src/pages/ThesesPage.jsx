@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api, download } from "../api/client";
 import { Alerts, DecideButtons, EmptyState, GroupName, ICONS, PageHeader, Person, Skeleton, ThesisBadge, VersionInfo } from "../components/ui";
+import { Review, ReviewBadge } from "../components/Review";
 import { memberNames, personName, when } from "../format";
 import { useAction } from "../useAction";
 
@@ -89,6 +90,7 @@ export default function ThesesPage() {
         intro="Supervision requests, and every thesis you supervise or co-supervise."
         help={[
           "Every proposal version is kept: nobody can delete one.",
+          "Review the latest version: comment on its sections, and as supervisor approve it, ask for changes or reject it.",
           "A group can change its title and abstract once, and only if you, the supervisor, accept within 3 days.",
           "After the P3 submission you can defer a thesis: once means P3 again next semester, twice freezes the student.",
         ]}
@@ -146,9 +148,12 @@ export default function ThesesPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                       <VersionInfo v={v} />
                       <div className="flex flex-wrap items-center gap-2">
+                        <ReviewBadge status={v.review_status} />
                         <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                       </div>
                       </div>
+                      <Review v={v} open={t.review_open} reviewer supervisor={t.is_supervisor} maxChars={t.max_feedback_chars}
+                        run={run} busy={busy} reload={load} />
                     </li>
                   ))}
                 </ul>
