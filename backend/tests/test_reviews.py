@@ -28,6 +28,8 @@ def test_supervisor_comments_student_replies_and_decides(client, db):
     assert client.put(f"{url}/review", headers=sup, json={"status": "changes_requested"}).status_code == 422
     assert client.put(f"{url}/review", headers=sup, json={"status": "pending"}).status_code == 422
     assert client.put(f"{url}/review", headers=sup, json={"status": "changes_requested", "note": "Add a timeline"}).status_code == 204
+    # A decision is final: the group may already be acting on it.
+    assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
 
     v = client.get("/api/theses", headers=sup).json()[0]["versions"][0]
     assert (v["review_status"], v["review_note"]) == ("changes_requested", "Add a timeline")

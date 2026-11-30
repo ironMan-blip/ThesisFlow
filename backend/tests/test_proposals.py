@@ -8,7 +8,7 @@ from pypdf.annotations import Link
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 from sqlalchemy import select, update
 
-from app import virus_scan
+from app import rate_limit, virus_scan
 from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.proposal import ProposalVersion
@@ -379,6 +379,17 @@ def test_uploads_per_phase_are_capped(client, db, monkeypatch):
     # Refused before the file is saved or scanned, so uploads at the cap cost the server nothing.
     monkeypatch.setattr(virus_scan, "scan", lambda path: pytest.fail("scanned an upload over the cap"))
     assert upload(client, h, content=PDF + b"4").status_code == 409
+
+
+def test_upload_attempts_are_rate_limited(client, db, tmp_path, monkeypatch):
+    # Refused uploads don't count toward the version cap, but each one is still scanned and parsed.
+    monkeypatch.setattr(rate_limit, "UPLOADS_PER_USER", 2)
+    h = student(client, db, "rl@b.com")
+    assert [upload(client, h, content=b"not a pdf").status_code for _ in range(2)] == [422, 422]
+    monkeypatch.setattr(virus_scan, "scan", lambda path: pytest.fail("scanned an upload over the limit"))
+    r = upload(client, h)
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    assert not (tmp_path / "proposals").exists() or not list((tmp_path / "proposals").iterdir())
 
 
 def test_infected_uploads_are_refused_and_uploads_pause_without_a_scanner(client, db, tmp_path, monkeypatch):

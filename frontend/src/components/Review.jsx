@@ -98,7 +98,7 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
         </form>
       )}
 
-      {supervisor && latest && (
+      {supervisor && latest && v.review_status === "pending" && (
         <form onSubmit={send(`review-${v.id}`, `/proposals/versions/${v.id}/review`, "PUT", "Decision saved.")} className="flex flex-wrap gap-2 border-t border-zinc-200 pt-3">
           <select name="status" aria-label="Decision" className="select select-sm w-44 shrink-0" defaultValue="approved">
             <option value="approved">Approve</option>

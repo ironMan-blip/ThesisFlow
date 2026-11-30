@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session
 
-from app import virus_scan
+from app import rate_limit, virus_scan
 from app.config import settings
 from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
@@ -300,6 +300,8 @@ def _check_version_cap(db: Session, user: User) -> None:
 
 def upload_version(db: Session, user: User, title: str, abstract: str, file: UploadFile) -> ProposalOut:
     # Uploads always go to the student's current phase, under their thesis ID.
+    if retry := rate_limit.hit(("upload", str(user.id)), rate_limit.UPLOADS_PER_USER):
+        raise rate_limit.too_many(retry)
     if block := _upload_block(db, user)[0]:
         raise HTTPException(status.HTTP_409_CONFLICT, block)
     title, abstract = _clean(title, abstract)

@@ -60,6 +60,9 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
     if thesis.supervisor_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the supervisor decides on a proposal")
     _require_latest(db, thesis, version)
+    if version.review_status != ReviewStatus.pending:
+        # Final once made, so the group can rely on it; a new upload takes a fresh decision.
+        raise HTTPException(status.HTTP_409_CONFLICT, "This version is already decided. A new upload takes a new decision")
     version.review_status, version.review_note, version.reviewed_at = decision, note, datetime.now(timezone.utc)
     db.commit()
 
