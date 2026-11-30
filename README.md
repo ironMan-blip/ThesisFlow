@@ -317,7 +317,7 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 ### Tests and CI
 
 - `backend/tests/` has pytest tests for auth, accounts, theses, milestones and proposals (about 60 tests). They run against a separate `thesisflow_test` database (made by `db/init.sql`). Each test runs in a transaction that is rolled back, uploads go to a temp folder, and rate-limit counters are reset.
-- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service, and `npm run build` for the frontend on Node 22.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm run build` for the frontend on Node 22.
 
 ### Migrations
 
