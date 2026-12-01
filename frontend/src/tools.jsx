@@ -13,6 +13,10 @@ export const TOOLS = {
     to: "/proposal", title: "Proposal", text: "Upload a new version and see your past submissions.",
     icon: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" /></>,
   },
+  review: {
+    to: "/review", title: "Proposal review", text: "Section comments and replies, and the supervisor's decision on the latest version.",
+    icon: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></>,
+  },
   deadlines: {
     to: "/deadlines", title: "Deadlines", text: "P1, P2 and P3 due dates, grace time and countdowns.",
     icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,

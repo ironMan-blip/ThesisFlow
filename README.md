@@ -147,8 +147,8 @@ There are three roles. Each one sees only its own tools in the navigation and on
 
 | Role | Tools |
 |------|-------|
-| Student | Thesis group, Proposal, Deadlines, Account |
-| Faculty | Theses, Deadlines, Account |
+| Student | Thesis group, Proposal, Proposal review, Deadlines, Account |
+| Faculty | Theses, Proposal review, Deadlines, Account |
 | Coordinator | Deadlines, Accounts, Registration requests, Deletion requests, Restart requests |
 
 Tools with waiting work (registration, deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
@@ -273,7 +273,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 ### 11. Proposal review (F13)
 
-- On **Theses**, the thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students reply on **Proposal**, reviewers reply on **Theses**. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
+- Everything happens on **Proposal review** (`/review`, the SRS `ReviewPage`); **Proposal** and **Theses** show each version's review status and link there. The thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students and the reviewers reply under it. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
 - Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
 - The decision is a record for the group: it does not move phases or block uploads.
 - Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
