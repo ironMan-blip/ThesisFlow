@@ -21,9 +21,9 @@ function LimitForm({ id, current, placeholder, onSave, onClear, busy }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(Number(new FormData(e.currentTarget).get("limit"))); }} className="flex flex-wrap items-center gap-2">
       <input key={current ?? "none"} name="limit" type="number" required min={1} max={50} step={1} defaultValue={current ?? ""}
-        placeholder={placeholder} aria-label={`Limit for ${id}`} className="input mt-0 w-24" />
-      <button disabled={busy} className="btn-secondary px-3 py-1.5">Set</button>
-      {onClear && <button type="button" onClick={onClear} disabled={busy} className="btn-ghost-danger px-3 py-1.5">Use default</button>}
+        placeholder={placeholder} aria-label={`Limit for ${id}`} className="input input-sm w-24" />
+      <button disabled={busy} className="btn btn-sm">Set</button>
+      {onClear && <button type="button" onClick={onClear} disabled={busy} className="btn btn-ghost btn-sm text-error">Use default</button>}
     </form>
   );
 }
@@ -70,7 +70,7 @@ export default function AllocationPage() {
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : (
         <>
-          <section className="card overflow-hidden">
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
               <div>
                 <h2 className="font-semibold">Supervisors and limits</h2>
@@ -81,7 +81,7 @@ export default function AllocationPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <LimitForm id="everyone" current={data.default_limit} placeholder="Default" busy={busy === "default"} onSave={saveDefault} />
                 {data.default_limit !== null && (
-                  <button onClick={() => act("clear-default", "/supervision/limit", { method: "DELETE" }, "Default limit removed.")} className="btn-secondary px-3 py-1.5">Remove default</button>
+                  <button onClick={() => act("clear-default", "/supervision/limit", { method: "DELETE" }, "Default limit removed.")} className="btn btn-ghost btn-sm text-error">Remove default</button>
                 )}
               </div>
             </div>
@@ -108,7 +108,7 @@ export default function AllocationPage() {
             )}
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
             <div className="border-b border-zinc-200 px-6 py-4">
               <h2 className="font-semibold">Queue</h2>
               <p className="mt-1 text-sm text-zinc-500">Groups no supervisor could take, oldest first.</p>
@@ -129,14 +129,14 @@ export default function AllocationPage() {
                       ))}
                     </ol>
                     <form onSubmit={(e) => { e.preventDefault(); place(q); }} className="flex flex-wrap items-end gap-2">
-                      <label className="label min-w-56">
+                      <label className="fieldset min-w-56">
                         Place with
-                        <select required value={picked[q.thesis_id] ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [q.thesis_id]: e.target.value }))} className="input">
+                        <select required value={picked[q.thesis_id] ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [q.thesis_id]: e.target.value }))} className="select w-full">
                           <option value="" disabled>{roomy.length ? "Choose a supervisor with room" : "No supervisor has room"}</option>
                           {roomy.map((s) => <option key={s.id} value={s.id}>{personName(s)}{s.limit !== null && ` · ${s.load} of ${s.limit}`}</option>)}
                         </select>
                       </label>
-                      <button disabled={busy === `place-${q.thesis_id}` || !picked[q.thesis_id]} className="btn-primary">
+                      <button disabled={busy === `place-${q.thesis_id}` || !picked[q.thesis_id]} className="btn btn-primary">
                         {busy === `place-${q.thesis_id}` ? "Placing…" : "Place group"}
                       </button>
                     </form>
@@ -146,7 +146,7 @@ export default function AllocationPage() {
             )}
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
             <div className="border-b border-zinc-200 px-6 py-4">
               <h2 className="font-semibold">Allocation log</h2>
               <p className="mt-1 text-sm text-zinc-500">The last {data.log.length} steps, newest first.</p>
