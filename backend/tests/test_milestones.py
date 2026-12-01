@@ -448,5 +448,8 @@ def test_deadline_and_registration_saves_wait_for_each_other(tables):
 def test_coordinator_asking_for_an_unknown_semester_gets_404(client, db):
     coord = auth(client, db, "c@x.com", Role.coordinator)
     assert client.get("/api/milestones?semester_id=999999", headers=coord).status_code == 404
+    # Past Postgres's integer range: a 422 (app.main.bad_value), and later requests still work.
+    assert client.get("/api/milestones?semester_id=99999999999999", headers=coord).status_code == 422
+    assert client.get("/api/milestones", headers=coord).status_code == 200
     # Everyone else always sees the current semester, whatever they pass.
     assert client.get("/api/milestones?semester_id=999999", headers=auth(client, db, "s@x.com")).status_code == 200

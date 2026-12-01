@@ -2,15 +2,17 @@
 
 import hmac
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import Role, User
-from app.security import decode_access_token, session_stamp
+from app.security import CSRF_HEADER, SESSION_COOKIE, decode_access_token, session_stamp
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+# auto_error off: the browser signs in with the session cookie instead. Kept so Swagger's Authorize button works.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
 def user_for_token(db: Session, token: str) -> User | None:
@@ -23,8 +25,14 @@ def user_for_token(db: Session, token: str) -> User | None:
     return user if hmac.compare_digest(claims[1], session_stamp(user.password_hash, user.session_epoch)) else None
 
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
-    user = user_for_token(db, token)
+def get_current_user(
+    request: Request, bearer: str | None = Depends(oauth2_scheme), db: Session = Depends(get_db)
+) -> User:
+    token = bearer or request.cookies.get(SESSION_COOKIE)
+    if bearer is None and token and request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
+        # Cookie-signed write without the header: possibly sent by another site (see security.CSRF_HEADER).
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Request refused: missing the ThesisFlow header")
+    user = user_for_token(db, token) if token else None
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     return user

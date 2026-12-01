@@ -162,7 +162,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Password rules: 8 to 128 characters, at least one uppercase letter, one lowercase letter and one number, no spaces.
 - Emails are case-insensitive (stored lowercase) and must be unique.
 - ID numbers are exactly 8 digits and must be unique across students and faculty. Log in with ID number and password.
-- Login returns a JWT (valid 24 hours by default). The frontend sends it with every request.
+- Login sets the JWT (valid 24 hours by default) as an HttpOnly, `SameSite=Strict` cookie (`tf_session`, path `/api`), so page scripts can't read it. The response body also carries the token for Swagger and API clients, which send it as `Authorization: Bearer`. Writes signed only by the cookie must carry `X-ThesisFlow: 1`, a header another site can't add (CSRF); without it they get a 403.
 - **Coordinator account:** there is exactly one. It is created from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_ID_NUMBER` / `ADMIN_PASSWORD` when the backend starts, and its password is reset to `ADMIN_PASSWORD` if it changed. Changing `ADMIN_ID_NUMBER` or `ADMIN_EMAIL` updates that same account; it never adds a second one.
 
 ### 2. Registration approval
@@ -332,13 +332,13 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 ### Frontend behavior
 
-- Login stores the JWT in `localStorage`; `api/client.js` adds it to every call. A `401` logs the user out and sends them to `/login`.
+- The session is the HttpOnly cookie from login; `api/client.js` adds the `X-ThesisFlow` header to every call. A `401` sends the user to `/login`.
 - `Layout` loads `/api/auth/me` and shows only the tools in `user.tools`. The API refuses calls for tools a role doesn't have.
 - Request badges refresh every 10 seconds while the tab is visible (`/api/auth/me/counts`).
 - The Deadlines page ticks its countdowns every second and reloads from the API every minute.
 - All times are shown and entered in **Asia/Dhaka** time (UTC+6); the backend stores UTC. `PUT /api/milestones/{phase}` takes `due_local` (Dhaka wall-clock time, no zone) and refuses anything else; `GET /api/milestones` returns each deadline as Dhaka `due_date` and `due_time` for the form.
 - Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices).
-- Files are downloaded with `fetch` + a blob link, because a normal link can't send the JWT.
+- Files are downloaded with `fetch` + a blob link, so a refused or missing file shows the backend's message.
 - Delete actions ask for confirmation in a dialog first.
 
 ### Tests and CI

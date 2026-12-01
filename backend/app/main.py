@@ -16,6 +16,7 @@ from app.config import settings
 from app.database import SessionLocal, get_db
 from app.deps import user_for_token
 from app.rate_limit import rate_limit
+from app.security import request_token
 from app.services import account_service, auth_service, progress_service, supervision_service
 
 # Only uploads are bigger than this, and only signed-in students upload.
@@ -44,23 +45,6 @@ async def _deletion_loop() -> None:
             await run_in_threadpool(_run_due_deletions)
         except Exception:
             log.exception("Running scheduled deletions failed; trying again next round")
-        await asyncio.sleep(DELETION_CHECK_SECONDS)
-
-
-def _advance_overdue_requests() -> None:
-    with SessionLocal() as db:
-        moved = supervision_service.advance_overdue(db)
-    if moved:
-        log.info("Supervisor requests with no answer moved on: %s groups", moved)
-
-
-async def _request_loop() -> None:
-    # A supervisor who doesn't answer within the reply window is skipped: the group's next choice is asked.
-    while True:
-        try:
-            await run_in_threadpool(_advance_overdue_requests)
-        except Exception:
-            log.exception("Moving overdue supervisor requests on failed; trying again next round")
         await asyncio.sleep(DELETION_CHECK_SECONDS)
 
 
@@ -133,10 +117,10 @@ async def limit_body(request: Request, call_next):
         return JSONResponse(status_code=413, content={"detail": f"Upload is larger than {settings.max_upload_mb} MB"})
     # Auth runs after the body is parsed, so check the token here before anyone can make the server spool a big upload.
     if size.isdigit() and int(size) > ANONYMOUS_BODY_LIMIT:
-        auth = request.headers.get("authorization", "")
+        token = request_token(request)
         # Full check (logout, password change, approval), not just the signature: the DB call runs off the event loop.
         try:
-            signed_in = auth.startswith("Bearer ") and await run_in_threadpool(_signed_in, auth[7:])
+            signed_in = bool(token) and await run_in_threadpool(_signed_in, token)
         except OperationalError as exc:  # exception handlers don't cover middleware
             return await database_unavailable(request, exc)
         if not signed_in:

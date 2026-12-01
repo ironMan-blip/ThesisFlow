@@ -8,6 +8,7 @@ from sqlalchemy import update
 from app.models.group import MIN_MEMBERS, Group, GroupMember
 from app.models.semester import Semester
 from app.models.user import DELETION_DELAY, Role, User
+from app.security import SESSION_COOKIE
 from app.services import account_service, auth_service, group_service
 
 
@@ -34,6 +35,8 @@ def auth(client, db, email, role=Role.student):
     id_number = str(next(_id_numbers))
     auth_service.create_user(db, email, id_number, "U", "Password123", role)
     token = client.post("/api/auth/login", data={"username": id_number, "password": "Password123"}).json()["access_token"]
+    # Tests sign in by header only: a session cookie left in the client would sign in requests sent without one.
+    client.cookies.delete(SESSION_COOKIE)
     return {"Authorization": f"Bearer {token}"}
 
 

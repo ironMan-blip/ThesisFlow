@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import create_engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401
@@ -75,7 +76,16 @@ def semester(db):
 
 @pytest.fixture()
 def client(db):
-    app.dependency_overrides[get_db] = lambda: db
+    def shared_db():
+        try:
+            yield db
+        except DBAPIError:
+            # Postgres aborted the transaction (e.g. a DataError the app turns into a 422). Production gets a new
+            # session per request; this shared one must roll back, or every later request in the test fails.
+            db.rollback()
+            raise
+
+    app.dependency_overrides[get_db] = shared_db
     yield TestClient(app)
     app.dependency_overrides.clear()
 

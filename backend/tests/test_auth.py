@@ -11,7 +11,7 @@ from app.config import Settings, settings
 from app.database import get_db
 from app.main import app
 from app.models.user import Role, User
-from app.security import DEVICE_COOKIE, device_account, hash_password
+from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_account, hash_password
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
 from tests.helpers import REASON, auth, run_deletions_due, student as make_student, supervised_student, upload
@@ -108,7 +108,8 @@ def test_faculty_initials(client, db):
     r = register(client, role="faculty", initials=" mmr ")  # stored uppercased
     assert r.status_code == 201 and r.json()["initials"] == "MMR"
     r = register(client, email="x@bracu.ac.bd", id_number="87654321", role="faculty", initials="MMR")
-    assert r.status_code == 409 and r.json()["detail"] == "Initials already registered"
+    # Same message as an ID or email clash, so sign-up can't be used to list taken initials.
+    assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
     # Students never carry initials.
     r = register(client, email="s@g.bracu.ac.bd", id_number="11111111", initials="ZZ")
     assert r.status_code == 201 and r.json()["initials"] is None
@@ -536,6 +537,24 @@ def test_logout_ends_every_session_of_that_person(client, db):
     assert client.get("/api/auth/me", headers=other).status_code == 200  # other people stay signed in
     fresh = {"Authorization": f"Bearer {login(client, me_id, 'Password123').json()['access_token']}"}
     assert client.get("/api/auth/me", headers=fresh).status_code == 200
+
+
+def test_browser_session_is_an_httponly_cookie_and_writes_need_the_header(client, db):
+    h = auth(client, db, "c@b.com")
+    me_id = client.get("/api/auth/me", headers=h).json()["id_number"]
+    client.cookies.clear()
+    res = login(client, me_id, "Password123")
+    cookie = res.headers.get_list("set-cookie")
+    assert any(c.startswith(f"{SESSION_COOKIE}=") and "HttpOnly" in c and "SameSite=strict" in c and "Path=/api" in c for c in cookie)
+    assert client.get("/api/auth/me").status_code == 200  # the cookie alone signs a read in
+    # A write signed only by the cookie needs the header another site can't add (CSRF).
+    assert client.post("/api/auth/logout").status_code == 403
+    assert client.post("/api/auth/logout", headers={CSRF_HEADER: "1"}).status_code == 204
+    assert SESSION_COOKIE not in client.cookies  # cleared
+    client.cookies.set(SESSION_COOKIE, res.json()["access_token"], path="/api")
+    assert client.get("/api/auth/me").status_code == 401  # and the old token is dead anyway
+    client.cookies.clear()
+    assert client.post("/api/auth/logout").status_code == 401  # no session at all: 401, not the header's 403
 
 
 def test_logged_out_token_cannot_start_a_big_upload(client, db):

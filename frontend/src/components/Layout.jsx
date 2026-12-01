@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, clearToken, getToken, isOutage } from "../api/client";
+import { api, isOutage } from "../api/client";
 import { TOOLS } from "../tools";
 import { when } from "../format";
 import { Avatar, CountBadge, Icon, ICONS, Logo } from "./ui";
@@ -23,8 +23,9 @@ export default function Layout() {
     document.title = `${tool ? tool.title : pathname === "/" ? "Dashboard" : "Not found"} · ThesisFlow`;
   }, [pathname]);
 
+  // The session is an HttpOnly cookie the page can't see, so /auth/me decides: a 401 means signed out.
+  const [signedOut, setSignedOut] = useState(false);
   useEffect(() => {
-    if (!getToken()) return;
     let timer;
     const load = () =>
       api("/auth/me")
@@ -34,8 +35,7 @@ export default function Layout() {
         })
         .catch((err) => {
           if (err.status === 401) {
-            clearToken();
-            navigate("/login");
+            setSignedOut(true);
             return;
           }
           setError(err.message);
@@ -75,7 +75,7 @@ export default function Layout() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  if (!getToken()) return <Navigate to="/login" replace />;
+  if (signedOut) return <Navigate to="/login" replace />;
   if (error)
     return (
       <div className="grid min-h-dvh place-items-center p-4">
@@ -95,9 +95,8 @@ export default function Layout() {
     );
 
   const logout = async () => {
-    // Ends the session on the server too, so a copied token stops working. Log out locally even if that fails.
+    // Ends every session on the server and clears the cookie. Go to login even if that fails.
     await api("/auth/logout", { method: "POST" }).catch(() => {});
-    clearToken();
     navigate("/login");
   };
 
