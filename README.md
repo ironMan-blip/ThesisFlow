@@ -21,7 +21,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 **Accounts and login**
 - Sign up as student or faculty with name, email, 8-digit ID number and password (faculty also give unique initials). Students must use a `@g.bracu.ac.bd` email, faculty a `@bracu.ac.bd` one.
 - Strong password rules; case-insensitive unique email; unique ID number.
-- Log in with ID number + password; JWT session (24 h default).
+- Log in with ID number + password; session in an HttpOnly cookie (24 h default), CSRF-guarded by an `X-ThesisFlow` header.
 - Coordinator approves or rejects every new sign-up; unapproved accounts cannot log in.
 - Waiting sign-ups expire after 48 h, so the same email can register again.
 - Every delete (an account or a proposal version) needs a written reason and the coordinator's approval. The delete then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it.
@@ -89,7 +89,7 @@ Group 7's combined class diagram: Member 1's part (F1–F5: semester, archive, o
 **Example — a student uploads a proposal PDF:**
 
 1. Student picks a file on the **Proposal page**.
-2. **client.js** sends `POST /api/proposals/mine/versions` + token.
+2. **client.js** sends `POST /api/proposals/mine/versions` (session cookie + `X-ThesisFlow` header).
 3. **Controller** checks: logged in? a student?
 4. **Service** checks PDF + size, saves the file, adds a version row.
 5. Server replies with JSON; the page shows the new version list.
@@ -273,7 +273,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 ### 11. Proposal review (F13)
 
-- Everything happens on **Proposal review** (`/review`, the SRS `ReviewPage`); **Proposal** and **Theses** show each version's review status and link there. The thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students and the reviewers reply under it. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
+- Everything happens on **Proposal review** (`/review`, the SRS `ReviewPage`); **Proposal** and **Theses** show each version's review status and link there. The page loads everything it shows from one call, `GET /api/proposals/review`; each write returns nothing and the page reloads it. The thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students and the reviewers reply under it. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
 - Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
 - The decision is a record for the group: it does not move phases or block uploads.
 - Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
@@ -373,7 +373,7 @@ frontend/src/
   pages/        View: one file per page (RequestsPage = registration + deletion + restart requests, AccountsPage = coordinator account list)
   components/   View: Layout (auth guard + sidebar nav, drawer on phones), ui.jsx (Icon/ICONS, Logo, PageHeader,
                 Skeleton, Alerts, Avatar, Person, EmptyState, CountBadge)
-  api/client.js fetch wrapper (adds JWT)
+  api/client.js fetch wrapper (sends the session cookie + `X-ThesisFlow` header)
   useAction.js  busy / error / success state for a page's API calls
   tools.jsx     nav + dashboard entry for each tool key the API returns in user.tools
   format.js     shared display formatting
