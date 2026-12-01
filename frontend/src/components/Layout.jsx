@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, clearToken, getToken, isOutage } from "../api/client";
+import { api, isOutage } from "../api/client";
 import { TOOLS } from "../tools";
 import { when } from "../format";
 import { Avatar, CountBadge, Icon, ICONS, Logo } from "./ui";
+import NotificationBell, { useNotifications } from "./NotificationBell";
 
 const navClass = ({ isActive }) =>
   `flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition focus-visible:ring-3 focus-visible:ring-teal-600/30 focus-visible:outline-none ${
@@ -23,8 +24,9 @@ export default function Layout() {
     document.title = `${tool ? tool.title : pathname === "/" ? "Dashboard" : "Not found"} · ThesisFlow`;
   }, [pathname]);
 
+  // The session is an HttpOnly cookie the page can't see, so /auth/me decides: a 401 means signed out.
+  const [signedOut, setSignedOut] = useState(false);
   useEffect(() => {
-    if (!getToken()) return;
     let timer;
     const load = () =>
       api("/auth/me")
@@ -34,8 +36,7 @@ export default function Layout() {
         })
         .catch((err) => {
           if (err.status === 401) {
-            clearToken();
-            navigate("/login");
+            setSignedOut(true);
             return;
           }
           setError(err.message);
@@ -65,6 +66,8 @@ export default function Layout() {
     };
   }, [hasCounts, refreshCounts]);
 
+  const inbox = useNotifications(pathname, Boolean(user));
+
   // Phone drawer; closes whenever the page changes.
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -75,7 +78,7 @@ export default function Layout() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  if (!getToken()) return <Navigate to="/login" replace />;
+  if (signedOut) return <Navigate to="/login" replace />;
   if (error)
     return (
       <div className="grid min-h-dvh place-items-center p-4">
@@ -95,9 +98,8 @@ export default function Layout() {
     );
 
   const logout = async () => {
-    // Ends the session on the server too, so a copied token stops working. Log out locally even if that fails.
+    // Ends every session on the server and clears the cookie. Go to login even if that fails.
     await api("/auth/logout", { method: "POST" }).catch(() => {});
-    clearToken();
     navigate("/login");
   };
 
@@ -106,6 +108,8 @@ export default function Layout() {
     <div className="flex h-full flex-col">
       <div className="flex h-16 shrink-0 items-center justify-between px-5">
         <Link to="/" aria-label="ThesisFlow dashboard"><Logo /></Link>
+        {/* Phones use the top bar's bell instead. */}
+        <NotificationBell inbox={inbox} className="-mr-2 hidden lg:block" />
         <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="btn btn-ghost btn-square -mr-2 text-zinc-500 lg:hidden">
           <Icon>{ICONS.close}</Icon>
         </button>
@@ -144,9 +148,12 @@ export default function Layout() {
       {/* Phones and tablets: top bar + slide-in drawer. Rendered only when open, so it is out of the tab order otherwise. */}
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-zinc-200 bg-white/85 px-4 backdrop-blur lg:hidden">
         <Link to="/" aria-label="ThesisFlow dashboard"><Logo /></Link>
-        <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="btn btn-ghost btn-square -mr-2 text-zinc-600">
-          <Icon>{ICONS.menu}</Icon>
-        </button>
+        <div className="-mr-2 flex items-center">
+          <NotificationBell inbox={inbox} align="right" />
+          <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="btn btn-ghost btn-square text-zinc-600">
+            <Icon>{ICONS.menu}</Icon>
+          </button>
+        </div>
       </header>
       {menuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">

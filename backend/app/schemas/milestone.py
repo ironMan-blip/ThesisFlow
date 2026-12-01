@@ -92,6 +92,11 @@ class SemesterTagOut(BaseModel):
     name: str
 
 
+class TimeLeftOut(BaseModel):
+    count: int
+    unit: str  # "day", "days", "hour" or "hours"
+
+
 class TimelineOut(BaseModel):
     now: datetime  # server clock, so countdowns don't trust the browser's
     milestones: list[MilestoneOut]
@@ -109,6 +114,16 @@ class TimelineOut(BaseModel):
     def next_deadline(self) -> MilestoneOut | None:
         running = [m for m in self.milestones if m.countdown_to]
         return next((m for m in running if m.mine), None) or min(running, key=lambda m: m.countdown_to, default=None)
+
+    # Time left to next_deadline by the server clock, as the dashboard shows it: whole days, hours on the last day.
+    @computed_field
+    @property
+    def next_deadline_left(self) -> TimeLeftOut | None:
+        if (m := self.next_deadline) is None:
+            return None
+        hours = max(0, int((m.countdown_to - self.now).total_seconds() // 3600))
+        n, unit = (hours // 24, "day") if hours >= 24 else (hours, "hour")
+        return TimeLeftOut(count=n, unit=unit if n == 1 else f"{unit}s")
 
     @computed_field
     @property

@@ -30,6 +30,19 @@ def create_access_token(user_id: int, password_hash: str, session_epoch: int) ->
     return jwt.encode(claims, settings.jwt_secret, algorithm=ALGORITHM)
 
 
+# The browser's session: HttpOnly, so a script injected into the page can't read the token and use it elsewhere.
+SESSION_COOKIE = "tf_session"
+# Cookie-signed writes must carry this header. Another site (even another localhost port, which counts as same-site)
+# can make the browser send the cookie, but can't add a custom header without CORS, which this API never grants.
+CSRF_HEADER = "X-ThesisFlow"
+
+
+def request_token(request) -> str | None:
+    """The access token: a Bearer header (API clients, Swagger, tests) wins over the session cookie (the browser)."""
+    auth = request.headers.get("authorization", "")
+    return auth[7:] if auth.startswith("Bearer ") else request.cookies.get(SESSION_COOKIE)
+
+
 # Marks a browser that logged in to an account. It signs nobody in: it only gives that browser its own login
 # rate-limit buckets, so someone guessing from the same IP can't lock the owner out (OWASP "device cookie").
 DEVICE_COOKIE = "tf_device"

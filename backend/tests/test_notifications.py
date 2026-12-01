@@ -1,0 +1,119 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.config import settings
+from app.models.milestone import MilestoneTemplate, Phase
+from app.models.notification import EmailOutbox, Notification
+from app.models.user import Role
+from app.services import notification_service
+from app.services.progress_service import current_semester_id
+from tests.helpers import auth, me, supervised_student, upload
+
+pytestmark = pytest.mark.usefixtures("timelines")
+
+
+def _inbox(client, h):
+    return client.get("/api/notifications", headers=h).json()
+
+
+def _titles(client, h):
+    return [n["title"] for n in _inbox(client, h)["items"]]
+
+
+def test_upload_comment_and_reply_reach_the_other_side(client, db):
+    h, sup = supervised_student(client, db, "s@x.com")
+    upload(client, h)
+    # The uploader isn't told about their own upload; the supervisor and teammates are.
+    assert _titles(client, h) == []
+    assert _titles(client, sup) == ["New proposal version v1"]
+
+    v = client.get("/api/proposals/mine", headers=h).json()["versions"][0]
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "methodology", "body": "Which dataset?"})
+    assert _titles(client, h) == ["New comment on Methodology (v1)"]
+    thread = client.get("/api/proposals/mine", headers=h).json()["versions"][0]["threads"][0]
+    client.post(f"/api/proposals/threads/{thread['id']}/comments", headers=h, json={"body": "MNIST"})
+    client.put(f"/api/proposals/versions/{v['id']}/review", headers=sup, json={"status": "changes_requested", "note": "Add a timeline"})
+
+    inbox = _inbox(client, h)
+    assert inbox["unread"] == 2
+    assert (inbox["items"][0]["title"], inbox["items"][0]["link"]) == ("Proposal v1 needs changes", "/review")
+    assert _titles(client, sup) == ["New reply on Methodology (v1)", "New proposal version v1"]
+
+
+def test_read_marks_only_your_own(client, db):
+    h, sup = supervised_student(client, db, "s@x.com")
+    upload(client, h)
+    upload(client, h)
+    first, second = _inbox(client, sup)["items"]
+    # Someone else's id changes nothing.
+    assert client.post(f"/api/notifications/{first['id']}/read", headers=h).status_code == 204
+    assert _inbox(client, sup)["unread"] == 2
+    client.post(f"/api/notifications/{first['id']}/read", headers=sup)
+    assert [(n["id"], n["read"]) for n in _inbox(client, sup)["items"]] == [(first["id"], True), (second["id"], False)]
+    client.post("/api/notifications/read", headers=sup)
+    assert _inbox(client, sup)["unread"] == 0
+
+
+def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
+    h, sup = supervised_student(client, db, "s@x.com")
+    due = db.get(MilestoneTemplate, (Phase.P1, current_semester_id(db))).due_at
+    notification_service.send_reminders(db, now=due - timedelta(days=4))
+    assert _titles(client, h) == []
+    notification_service.send_reminders(db, now=due - timedelta(days=2))
+    notification_service.send_reminders(db, now=due - timedelta(days=2))
+    assert _titles(client, h) == ["P1 is due in 3 days"]
+    notification_service.send_reminders(db, now=due - timedelta(hours=5))
+    assert _titles(client, h) == ["P1 is due in 1 day", "P1 is due in 3 days"]
+    # Students only, and only groups that haven't submitted.
+    assert _titles(client, sup) == []
+    upload(client, h)
+    db.query(Notification).delete()
+    notification_service.send_reminders(db, now=due - timedelta(hours=5))
+    assert _titles(client, h) == []
+
+
+def test_deadline_change_tells_the_groups_held_to_it(client, db):
+    h, _ = supervised_student(client, db, "s@x.com")
+    coordinator = auth(client, db, "c@x.com", Role.coordinator)
+    due_local = (datetime.now(timezone.utc) + timedelta(days=20, hours=6)).strftime("%Y-%m-%dT%H:%M")
+    body = {"due_local": due_local, "grace_days": 2, "penalty_per_day": 10, "semester_id": current_semester_id(db)}
+    assert client.put("/api/milestones/P1", headers=coordinator, json=body).status_code == 200
+    n = _inbox(client, h)["items"][0]
+    assert n["title"] == "P1 deadline changed" and "2 grace days at 10% a day" in n["body"]
+    # Saving the same values again tells nobody.
+    client.put("/api/milestones/P1", headers=coordinator, json=body)
+    assert len(_inbox(client, h)["items"]) == 1
+
+
+def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
+    h, sup = supervised_student(client, db, "s@x.com")
+    assert client.put("/api/notifications/settings", headers=sup, json={"email_notifications": False}).json()["email_notifications"] is False
+    upload(client, h)  # the supervisor's alert gets no email
+    v = client.get("/api/proposals/mine", headers=h).json()["versions"][0]
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Hi"})
+    sup_id, student_id = me(client, sup)["id"], me(client, h)["id"]
+    rows = db.scalars(select(EmailOutbox)).all()
+    owners = {o.notification.user_id for o in rows}
+    assert student_id in owners and sup_id not in owners
+
+    sent = []
+
+    class Ok:
+        def raise_for_status(self):
+            pass
+
+    def fail(*a, **kw):
+        raise RuntimeError("Brevo down")
+
+    monkeypatch.setattr(settings, "brevo_api_key", "test-key")
+    monkeypatch.setattr(notification_service.httpx, "post", fail)
+    notification_service.send_emails(db)
+    assert {(r.sent_at, r.attempts, r.last_error) for r in rows} == {(None, 1, "Brevo down")}
+
+    monkeypatch.setattr(notification_service.httpx, "post", lambda url, **kw: sent.append(kw["json"]) or Ok())
+    notification_service.send_emails(db)
+    notification_service.send_emails(db)  # nothing left: each email goes once
+    assert len(sent) == len(rows) and all(r.sent_at for r in rows)
+    assert ("s@x.com", "New comment on General (v1)") in [(m["to"][0]["email"], m["subject"]) for m in sent]

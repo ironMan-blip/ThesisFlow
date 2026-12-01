@@ -4,24 +4,25 @@ Dev only. Every seeded account uses the password in SEED_PASSWORD. The coordinat
 ADMIN_EMAIL / ADMIN_ID_NUMBER / ADMIN_PASSWORD. One transaction: it stops if the data is already there.
 
 Seeds: 5 faculty; thesis groups in every state (pending, formed, active with uploads and meetings, co-supervised,
-P2, frozen); a ready group with no thesis; a 2-member group inviting the demo student; loose students with
+P2, frozen), with proposal review (a decided older version and open comment threads); a ready group with no thesis; a 2-member group inviting the demo student; loose students with
 teammate-finder profiles; one sign-up awaiting approval, one deletion request, one restart request, one title change.
 """
 
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from app import uploads
 from app.config import settings
 from app.database import SessionLocal
 from app.models import (
     Meeting, MeetingTask, MilestoneTemplate, Phase, Proposal, ProposalVersion, Semester, Thesis, ThesisStatus,
     TitleChange, User,
 )
+from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ReviewStatus
 from app.models.group import Group, GroupMember, Invitation, StudentProfile
 from app.models.user import Role
 from app.security import hash_password
 from app.services import auth_service, progress_service
-from app.services.proposal_service import _upload_dir
 
 FACULTY = [
     ("faculty@bracu.ac.bd", "20000001", "Demo Faculty", "DF"),
@@ -158,17 +159,33 @@ def main():
                 proposal = Proposal(thesis_id=thesis.id)
                 db.add(proposal)
                 db.flush()
+                versions = []
                 for v in range(1, n_versions + 1):
                     data = _pdf(f"{title} - draft {v}")
-                    path = _upload_dir() / f"{uuid.uuid4().hex}.pdf"
+                    path = uploads.folder("proposals") / f"{uuid.uuid4().hex}.pdf"
                     path.write_bytes(data)
                     written.append(path)
-                    db.add(ProposalVersion(
+                    versions.append(ProposalVersion(
                         proposal_id=proposal.id, version_no=v, phase=thesis.phase, title=title, abstract=thesis.abstract,
                         original_filename=f"proposal_v{v}.pdf", stored_filename=path.name, size_bytes=len(data),
                         uploaded_by_id=members[(v - 1) % len(members)].id,
                         created_at=now - timedelta(hours=n_versions - v + 1),
                     ))
+                db.add_all(versions)
+                db.flush()
+                if n_versions >= 2:  # proposal review (F13): the older version was decided, the latest waits
+                    old, latest = versions[-2], versions[-1]
+                    old.review_status, old.reviewed_at = ReviewStatus.changes_requested, old.created_at + timedelta(minutes=20)
+                    old.review_note = "Good start. Narrow the objectives and add a timeline before the next upload."
+                    for version, section, resolved, talk in (
+                        (old, ProposalSection.objectives, True,
+                         [(fac[sup], "Four objectives is too many for one semester; keep two."), (members[0], "Done in the next draft.")]),
+                        (latest, ProposalSection.methodology, False,
+                         [(fac[sup], "Which dataset do you train on, and how is it split?"),
+                          (members[1], "We use a public dataset with a 70/15/15 split; added in section 4.")]),
+                    ):
+                        db.add(FeedbackThread(version_id=version.id, section=section, resolved=resolved,
+                                              comments=[FeedbackComment(author_id=a.id, body=b) for a, b in talk]))
                 gm = progress_service.group_milestone(db, members[0], create=True)
                 progress_service.sync_deliverable(db, gm, members[0])
 

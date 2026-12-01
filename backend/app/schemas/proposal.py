@@ -12,6 +12,22 @@ from app.models.thesis import TITLE_CHANGE_WINDOW
 MAX_ABSTRACT_CHARS = 5000
 MAX_FEEDBACK_CHARS = 2000
 
+SECTION_LABELS = {
+    ProposalSection.general: "General",
+    ProposalSection.abstract: "Abstract",
+    ProposalSection.problem_statement: "Problem statement",
+    ProposalSection.objectives: "Objectives",
+    ProposalSection.methodology: "Methodology",
+    ProposalSection.timeline: "Timeline",
+    ProposalSection.references: "References",
+}
+# What the supervisor may decide (ReviewIn refuses pending), in the order the form offers them.
+DECISION_LABELS = {
+    ReviewStatus.approved: "Approve",
+    ReviewStatus.changes_requested: "Ask for changes",
+    ReviewStatus.rejected: "Reject",
+}
+
 
 def _feedback_text(v: str) -> str:
     v = v.replace("\r\n", "\n").strip()
@@ -43,6 +59,14 @@ class FeedbackThreadOut(BaseModel):
     resolved: bool
     created_at: datetime
     comments: list[FeedbackCommentOut]  # oldest first; the first is the reviewer's comment
+    # What the viewer may do, set by review_service.mark (False where it isn't run).
+    can_reply: bool = False
+    can_resolve: bool = False
+
+    @computed_field
+    @property
+    def section_label(self) -> str:
+        return SECTION_LABELS[self.section]
 
 
 class ReviewIn(BaseModel):
@@ -101,6 +125,9 @@ class ProposalVersionOut(BaseModel):
     review_note: str | None
     reviewed_at: datetime | None
     threads: list[FeedbackThreadOut]
+    # What the viewer may do, set by review_service.mark (False where it isn't run).
+    can_comment: bool = False  # open a thread on a section
+    can_decide: bool = False  # approve, ask for changes or reject
 
     @computed_field
     @property
@@ -112,6 +139,11 @@ class ProposalVersionOut(BaseModel):
     def download_path(self) -> str:
         # Relative to /api, as the frontend client expects.
         return f"/proposals/versions/{self.id}/file"
+
+
+class OptionOut(BaseModel):
+    value: str
+    label: str
 
 
 def mark_versions(versions: list[ProposalVersionOut]) -> None:
@@ -156,9 +188,6 @@ class ProposalOut(BaseModel):
     can_request_title_change: bool = False  # the one approved change isn't used and no request is waiting
     title_change_block: str | None = None  # why a change can't be requested now; None when it can (or no thesis)
     title_change_days: int = TITLE_CHANGE_WINDOW.days
-    max_feedback_chars: int = MAX_FEEDBACK_CHARS
-    review_open: bool = False  # an active, unfrozen thesis: open comments take replies
-    review_version_id: int | None = None  # the version that takes a decision and new comments (review_service.review_state)
 
     @model_validator(mode="after")
     def _mark_versions(self):

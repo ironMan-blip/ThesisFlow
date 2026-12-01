@@ -267,7 +267,7 @@ export default function ThesisPage() {
                   <label key={label} className="fieldset block max-w-md">
                     {label}
                     <select required={i === 0} value={picks[i]} onChange={(e) => setPicks((p) => p.map((v, j) => (j === i ? e.target.value : v)))} className="select w-full">
-                      <option value="" disabled={i === 0}>{i === 0 ? "Choose a faculty member" : "No second choice"}</option>
+                      <option value="" disabled={i === 0}>{i === 0 ? "Choose a faculty member" : "No choice"}</option>
                       {state.supervisor_options
                         .filter((o) => String(o.id) === picks[i] || !picks.includes(String(o.id)))
                         .map((o) => (

@@ -38,7 +38,7 @@ class Proposal(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     thesis_id: Mapped[int] = mapped_column(ForeignKey("theses.id", ondelete="CASCADE"), unique=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
+        DateTime(timezone=True), default=_now, server_default=func.now()
     )
 
     thesis: Mapped[Thesis] = relationship(back_populates="proposal")
@@ -67,7 +67,7 @@ class ProposalVersion(Base):
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # App clock, not the database's: it is compared with phase_started_at, also set by the app.
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
+        DateTime(timezone=True), default=_now, server_default=func.now()
     )
 
     # The supervisor's decision on this version (F13). A new upload starts pending; older versions keep theirs.

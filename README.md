@@ -21,7 +21,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 **Accounts and login**
 - Sign up as student or faculty with name, email, 8-digit ID number and password (faculty also give unique initials). Students must use a `@g.bracu.ac.bd` email, faculty a `@bracu.ac.bd` one.
 - Strong password rules; case-insensitive unique email; unique ID number.
-- Log in with ID number + password; JWT session (24 h default).
+- Log in with ID number + password; session in an HttpOnly cookie (24 h default), CSRF-guarded by an `X-ThesisFlow` header.
 - Coordinator approves or rejects every new sign-up; unapproved accounts cannot log in.
 - Waiting sign-ups expire after 48 h, so the same email can register again.
 - Every delete (an account or a proposal version) needs a written reason and the coordinator's approval. The delete then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it.
@@ -89,7 +89,7 @@ Group 7's combined class diagram: Member 1's part (F1–F5: semester, archive, o
 **Example — a student uploads a proposal PDF:**
 
 1. Student picks a file on the **Proposal page**.
-2. **client.js** sends `POST /api/proposals/mine/versions` + token.
+2. **client.js** sends `POST /api/proposals/mine/versions` (session cookie + `X-ThesisFlow` header).
 3. **Controller** checks: logged in? a student?
 4. **Service** checks PDF + size, saves the file, adds a version row.
 5. Server replies with JSON; the page shows the new version list.
@@ -113,7 +113,7 @@ On start, the backend runs the database migrations (`alembic upgrade head`) and 
 |------|-------|
 | Web app | http://localhost:5174 |
 | API docs (Swagger) | http://localhost:5174/docs (proxied; the backend has no host port) |
-| Tests | `docker compose exec backend pytest` |
+| Tests | `docker compose exec backend pytest` (backend), `cd frontend && npm test` (frontend, Vitest) |
 | Database shell | `docker compose exec db psql -U thesisflow` |
 
 ### Dev logins
@@ -139,6 +139,8 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | `ADMIN_PASSWORD` | required | Coordinator password. Set again on every backend start. |
 | `SEED_PASSWORD` | none | Password for the seed accounts. Only `app.seed` needs it. |
 | `MAX_UPLOAD_MB` | `20` | Largest proposal PDF allowed. |
+| `BREVO_API_KEY` | none | Brevo API key for notification emails. Without it, emails are only logged. |
+| `EMAIL_SENDER` | `ADMIN_EMAIL` | Sender address for those emails; must be verified in Brevo. |
 | `JWT_EXPIRE_MINUTES` | `1440` | How long a login lasts (24 hours). |
 
 ## Features
@@ -147,8 +149,8 @@ There are three roles. Each one sees only its own tools in the navigation and on
 
 | Role | Tools |
 |------|-------|
-| Student | Thesis group, Proposal, Deadlines, Account |
-| Faculty | Theses, Deadlines, Account |
+| Student | Thesis group, Proposal, Proposal review, Deadlines, Account |
+| Faculty | Theses, Proposal review, Deadlines, Account |
 | Coordinator | Deadlines, Accounts, Registration requests, Deletion requests, Restart requests |
 
 Tools with waiting work (registration, deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
@@ -162,7 +164,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Password rules: 8 to 128 characters, at least one uppercase letter, one lowercase letter and one number, no spaces.
 - Emails are case-insensitive (stored lowercase) and must be unique.
 - ID numbers are exactly 8 digits and must be unique across students and faculty. Log in with ID number and password.
-- Login returns a JWT (valid 24 hours by default). The frontend sends it with every request.
+- Login sets the JWT (valid 24 hours by default) as an HttpOnly, `SameSite=Strict` cookie (`tf_session`, path `/api`), so page scripts can't read it. The response body also carries the token for Swagger and API clients, which send it as `Authorization: Bearer`. Writes signed only by the cookie must carry `X-ThesisFlow: 1`, a header another site can't add (CSRF); without it they get a 403.
 - **Coordinator account:** there is exactly one. It is created from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_ID_NUMBER` / `ADMIN_PASSWORD` when the backend starts, and its password is reset to `ADMIN_PASSWORD` if it changed. Changing `ADMIN_ID_NUMBER` or `ADMIN_EMAIL` updates that same account; it never adds a second one.
 
 ### 2. Registration approval
@@ -273,10 +275,17 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 ### 11. Proposal review (F13)
 
-- On **Theses**, the thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students reply on **Proposal**, reviewers reply on **Theses**. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
+- Everything happens on **Proposal review** (`/review`, the SRS `ReviewPage`); **Proposal** and **Theses** show each version's review status and link there. The page loads everything it shows from one call, `GET /api/proposals/review`; each write returns nothing and the page reloads it. The thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students and the reviewers reply under it. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
 - Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
 - The decision is a record for the group: it does not move phases or block uploads.
 - Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
+
+### 12. Notifications and email (F14)
+
+- Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
+- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), and a deadline set or changed by the coordinator (students of the groups held to it).
+- **Reminders** go to groups that haven't submitted, 3 days and 1 day before their own due date (an extension counts). Each goes out once per due date: moving a deadline sends fresh ones.
+- Each alert is also **emailed through Brevo**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute; each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Without `BREVO_API_KEY` emails are only logged; the bell still works.
 
 ## How it works
 
@@ -332,19 +341,20 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 ### Frontend behavior
 
-- Login stores the JWT in `localStorage`; `api/client.js` adds it to every call. A `401` logs the user out and sends them to `/login`.
+- The session is the HttpOnly cookie from login; `api/client.js` adds the `X-ThesisFlow` header to every call. A `401` sends the user to `/login`.
 - `Layout` loads `/api/auth/me` and shows only the tools in `user.tools`. The API refuses calls for tools a role doesn't have.
 - Request badges refresh every 10 seconds while the tab is visible (`/api/auth/me/counts`).
 - The Deadlines page ticks its countdowns every second and reloads from the API every minute.
 - All times are shown and entered in **Asia/Dhaka** time (UTC+6); the backend stores UTC. `PUT /api/milestones/{phase}` takes `due_local` (Dhaka wall-clock time, no zone) and refuses anything else; `GET /api/milestones` returns each deadline as Dhaka `due_date` and `due_time` for the form.
 - Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices).
-- Files are downloaded with `fetch` + a blob link, because a normal link can't send the JWT.
+- Files are downloaded with `fetch` + a blob link, so a refused or missing file shows the backend's message.
 - Delete actions ask for confirmation in a dialog first.
 
 ### Tests and CI
 
 - `backend/tests/` has pytest tests for auth, accounts, theses, milestones and proposals (about 60 tests). They run against a separate `thesisflow_test` database (made by `db/init.sql`). Each test runs in a transaction that is rolled back, uploads go to a temp folder, and rate-limit counters are reset.
-- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm run build` for the frontend on Node 22.
+- `frontend/src/pages/*.test.jsx` has Vitest tests (SRS §8: forms and page states) for Login, Proposal, Deadlines and Proposal review, with the API mocked. Run `npm test` in `frontend/`.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm test` plus `npm run build` for the frontend on Node 22.
 
 ### Migrations
 
@@ -363,6 +373,7 @@ backend/app/
   security.py   password hashing and JWTs
   passwords.py  password strength rules (sign-up and ADMIN_PASSWORD)
   virus_scan.py ClamAV scan of uploads
+  uploads.py    upload folders, scan-or-refuse and the PDF safety check (proposals and receipts)
   config.py     settings from .env
   seed.py       dev test data
 backend/alembic/versions/   DB migrations
@@ -371,7 +382,7 @@ frontend/src/
   pages/        View: one file per page (RequestsPage = registration + deletion + restart requests, AccountsPage = coordinator account list)
   components/   View: Layout (auth guard + sidebar nav, drawer on phones), ui.jsx (Icon/ICONS, Logo, PageHeader,
                 Skeleton, Alerts, Avatar, Person, EmptyState, CountBadge)
-  api/client.js fetch wrapper (adds JWT)
+  api/client.js fetch wrapper (sends the session cookie + `X-ThesisFlow` header)
   useAction.js  busy / error / success state for a page's API calls
   tools.jsx     nav + dashboard entry for each tool key the API returns in user.tools
   format.js     shared display formatting
@@ -424,6 +435,9 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/expenses/{id}/approve`, `/reject` (`{note}` required) | the thesis's supervisor |
 | GET | `/api/expenses/{id}/receipt` | the thesis's students, supervisor and joined co-supervisor |
 | GET / PUT / DELETE | `/api/expenses/budget` (`{cap}`) | coordinator |
+| GET | `/api/notifications` (unread count, latest 30, email setting) | any signed-in user, own only |
+| POST | `/api/notifications/{id}/read`, `/api/notifications/read` (all) | any signed-in user, own only |
+| PUT | `/api/notifications/settings` (`{email_notifications}`) | any signed-in user |
 
 Full request/response shapes are at http://localhost:5174/docs.
 

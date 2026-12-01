@@ -1,10 +1,7 @@
-// Small fetch wrapper. Adds the JWT and throws on non-2xx responses.
-
-const TOKEN_KEY = "token";
-
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-const setToken = (token) => localStorage.setItem(TOKEN_KEY, token);
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+// Small fetch wrapper. Throws on non-2xx responses.
+// The session is an HttpOnly cookie the backend sets at login, so page scripts never hold the token.
+// Every request carries this header: the backend refuses cookie-signed writes without it (CSRF).
+const CSRF = { "X-ThesisFlow": "1" };
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -34,30 +31,28 @@ async function request(path, options = {}) {
   return send(path, options);
 }
 
-// Sends the request with the JWT; throws ApiError with the backend's detail on non-2xx.
+// Sends the request (the session cookie goes along); throws ApiError with the backend's detail on non-2xx.
 async function send(path, { body, headers, ...options } = {}) {
-  const token = getToken();
   const isForm = body instanceof FormData || body instanceof URLSearchParams;
   const res = await fetch(`/api${path}`, {
     ...options,
     headers: {
       ...(body && !isForm ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...CSRF,
       ...headers,
     },
     body: body && !isForm ? JSON.stringify(body) : body,
   }).catch(() => {
     throw new ApiError(0, UNAVAILABLE); // network down or the dev server stopped
   });
-  endIfSignedOut(res.status, token, path);
+  endIfSignedOut(res.status, path);
   if (!res.ok) throw toError(res.status, await res.json().catch(() => null), res.headers.get("Retry-After"));
   return res;
 }
 
-function endIfSignedOut(status, token, path) {
-  if (status === 401 && token && path !== "/auth/login") {
+function endIfSignedOut(status, path) {
+  if (status === 401 && path !== "/auth/login" && window.location.pathname !== "/login") {
     // Session ended (logout on another device, password change, expiry): back to login from any page.
-    clearToken();
     window.location.replace("/login");
   }
 }
@@ -73,15 +68,14 @@ function toError(status, data, retryAfter) {
 // POST a form and report upload progress (0 to 1) as it goes: fetch can't, so this uses XMLHttpRequest.
 export function upload(path, form, onProgress) {
   return new Promise((resolve, reject) => {
-    const token = getToken();
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api${path}`);
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    Object.entries(CSRF).forEach(([k, v]) => xhr.setRequestHeader(k, v));
     xhr.responseType = "json";
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onerror = () => reject(new ApiError(0, UNAVAILABLE));
     xhr.onload = () => {
-      endIfSignedOut(xhr.status, token, path);
+      endIfSignedOut(xhr.status, path);
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
       else reject(toError(xhr.status, xhr.response, xhr.getResponseHeader("Retry-After")));
     };
@@ -94,7 +88,7 @@ export async function api(path, options) {
   return res.status === 204 ? null : res.json().catch(() => null);
 }
 
-// Links can't send the JWT header, so fetch the file and hand it to the browser.
+// Fetched rather than linked, so a missing or refused file shows the backend's message instead of a broken download.
 export async function download(path, filename) {
   const res = await request(path);
   const url = URL.createObjectURL(await res.blob());
@@ -110,6 +104,6 @@ export async function download(path, filename) {
 
 export async function login(idNumber, password) {
   const form = new URLSearchParams({ username: idNumber, password });
-  const { access_token } = await api("/auth/login", { method: "POST", body: form });
-  setToken(access_token);
+  // The response also sets the session cookie; its token copy (for API clients) is ignored here.
+  await api("/auth/login", { method: "POST", body: form });
 }

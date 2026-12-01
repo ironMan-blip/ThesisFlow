@@ -1,0 +1,168 @@
+"""Notifications (F14): the in-app bell, the same alert by email through Brevo, and deadline reminders.
+
+Features call notify() inside their own transaction, so an alert exists only if the change it reports was saved.
+The background loop in main.py sends reminders and waiting emails every minute.
+"""
+import logging
+from datetime import datetime, timedelta, timezone
+
+import httpx
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models.milestone import MilestoneTemplate
+from app.models.notification import EmailOutbox, Notification
+from app.models.thesis import Thesis, ThesisStatus
+from app.models.user import User
+from app.schemas.notification import NotificationsOut
+from app.services import progress_service
+
+log = logging.getLogger(__name__)
+
+# Dhaka has no daylight saving, so a fixed offset needs no tz database in the container.
+DHAKA = timezone(timedelta(hours=6))
+# Closest first: a deadline set 20 hours ahead gets only the 1-day reminder.
+REMINDERS = ((timedelta(days=1), "1 day"), (timedelta(days=3), "3 days"))
+INBOX_SIZE = 30
+MAX_EMAIL_ATTEMPTS = 5
+EMAIL_BATCH = 50
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def dhaka(at: datetime) -> str:
+    return f"{at.astimezone(DHAKA):%d %b %Y, %H:%M} (Dhaka time)"
+
+
+def notify(db: Session, users, title: str, body: str, link: str | None = None, dedupe_key: str | None = None) -> None:
+    """Queue an alert for each user (None and repeats skipped), plus an email for those who keep emails on.
+    With dedupe_key, a user who already got that key gets nothing. The caller commits."""
+    for user in {u.id: u for u in users if u is not None}.values():
+        n = Notification(user_id=user.id, title=title[:200], body=body, link=link, dedupe_key=dedupe_key)
+        if user.email_notifications:
+            n.email = EmailOutbox()
+        if dedupe_key is None:
+            db.add(n)
+            continue
+        try:
+            with db.begin_nested():  # the unique key decides, so two runs at once can't both make it
+                db.add(n)
+        except IntegrityError:
+            pass
+
+
+def thesis_people(thesis: Thesis, but: User | None = None) -> list[User]:
+    """Everyone on a thesis (members, supervisor, joined co-supervisor), except `but`, who did the thing."""
+    people = [*thesis.members, thesis.supervisor, thesis.co_supervisor if thesis.co_supervisor_joined else None]
+    return [u for u in people if u is not None and (but is None or u.id != but.id)]
+
+
+def deadline_changed(db: Session, template: MilestoneTemplate, new: bool) -> None:
+    """Tell the students held to this deadline that it was set or changed. Call after the change is flushed."""
+    current = progress_service.current_semester_id(db)
+    theses = db.scalars(select(Thesis).where(
+        Thesis.status == ThesisStatus.active,
+        Thesis.phase == template.phase,
+        func.coalesce(Thesis.deadline_semester_id, current) == template.semester_id,
+    ))
+    phase = template.phase.value
+    for thesis in theses:
+        s = progress_service.thesis_standing(db, thesis)
+        if s.due_at is None or not progress_service.held_to(thesis, s.closes_at):
+            continue
+        # s.due_at, not the template's: an extended group keeps its later date.
+        grace = f", then {template.grace_days} grace days at {template.penalty_per_day}% a day" if template.grace_days else ""
+        notify(
+            db, thesis.members, f"{phase} deadline {'set' if new else 'changed'}",
+            f"Your {phase} submission is due {dhaka(s.due_at)}{grace}.", "/deadlines",
+        )
+
+
+def send_reminders(db: Session, now: datetime | None = None) -> None:
+    """Remind groups that haven't submitted, 3 days and 1 day before their due date. Each reminder goes out once per
+    due date, so a moved deadline gets fresh reminders."""
+    now = now or _now()
+    for thesis in db.scalars(select(Thesis).where(Thesis.status == ThesisStatus.active)):
+        s = progress_service.thesis_standing(db, thesis, now)
+        if s.due_at is None or s.frozen or s.submitted_at or now >= s.due_at or not progress_service.held_to(thesis, s.closes_at):
+            continue
+        for lead, label in REMINDERS:
+            if now >= s.due_at - lead:
+                phase = thesis.phase.value
+                notify(
+                    db, thesis.members, f"{phase} is due in {label}",
+                    f"Your group hasn't submitted {phase} yet. It is due {dhaka(s.due_at)}.", "/proposal",
+                    dedupe_key=f"due:{thesis.id}:{phase}:{s.due_at.isoformat()}:{label}",
+                )
+                break
+    db.commit()
+
+
+def _deliver(user: User, subject: str, text: str) -> None:
+    if not settings.brevo_api_key:
+        # Backup when Brevo isn't set up: the bell still has it.
+        log.info("Email to user %s not sent (no BREVO_API_KEY): %s", user.id, subject)
+        return
+    res = httpx.post(
+        BREVO_URL,
+        headers={"api-key": settings.brevo_api_key},
+        json={
+            "sender": {"name": "ThesisFlow", "email": settings.email_sender or settings.admin_email},
+            "to": [{"email": user.email, "name": user.full_name}],
+            "subject": subject,
+            "textContent": text,
+        },
+        timeout=10,
+    )
+    res.raise_for_status()
+
+
+def send_emails(db: Session) -> None:
+    """Send waiting emails, each under its own row lock and committed right after, so two runs never send one twice.
+    A failure is tried again next round, up to MAX_EMAIL_ATTEMPTS times."""
+    # shortcut: a crash between Brevo accepting and the commit resends that one email; add Brevo idempotency if it matters.
+    waiting = (EmailOutbox.sent_at.is_(None)) & (EmailOutbox.attempts < MAX_EMAIL_ATTEMPTS)
+    for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
+        row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
+        if row is None:
+            continue  # another run has it, or sent it
+        n = row.notification
+        if not n.user.email_notifications:
+            db.delete(row)  # turned emails off after it was queued
+        else:
+            try:
+                _deliver(n.user, n.title, f"{n.body}\n\nOpen ThesisFlow to see it.")
+                row.sent_at = _now()
+            except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
+                row.attempts += 1
+                row.last_error = str(exc)[:500]
+                log.warning("Email %s failed (attempt %s): %s", row.id, row.attempts, exc)
+        db.commit()
+
+
+def inbox(db: Session, user: User) -> NotificationsOut:
+    mine = Notification.user_id == user.id
+    return NotificationsOut(
+        unread=db.scalar(select(func.count(Notification.id)).where(mine, Notification.read_at.is_(None))),
+        items=list(db.scalars(select(Notification).where(mine).order_by(Notification.id.desc()).limit(INBOX_SIZE))),
+        email_notifications=user.email_notifications,
+    )
+
+
+def mark_read(db: Session, user: User, notification_id: int | None = None) -> None:
+    """One of the user's alerts, or all of them. Someone else's id changes nothing."""
+    q = update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None))
+    if notification_id is not None:
+        q = q.where(Notification.id == notification_id)
+    db.execute(q.values(read_at=_now()))
+    db.commit()
+
+
+def set_email(db: Session, user: User, on: bool) -> None:
+    user.email_notifications = on
+    db.commit()

@@ -20,21 +20,15 @@ function ToolCard({ to, icon, title, count, children }) {
   );
 }
 
-// Whole days left, as the Deadlines countdown shows them; hours on the last day.
-const timeLeft = (iso) => {
-  const h = Math.max(0, Math.floor((new Date(iso) - Date.now()) / 3600000));
-  return h >= 24 ? [Math.floor(h / 24), "day"] : [h, "hour"];
-};
-
 // One line at the top saying what matters now: the nearest deadline, or how many requests wait for a decision.
 function UpNext({ user, counts }) {
-  const [next, setNext] = useState(undefined); // undefined = loading, null = nothing due
+  const [timeline, setTimeline] = useState(undefined); // undefined = loading, null = failed
   const hasDeadlines = user.tools.includes("deadlines");
   useEffect(() => {
     if (!hasDeadlines) return;
     api("/milestones")
-      .then((d) => setNext(d.next_deadline))
-      .catch(() => setNext(null)); // the panel is a shortcut; the Deadlines page shows any error
+      .then(setTimeline)
+      .catch(() => setTimeline(null)); // the panel is a shortcut; the Deadlines page shows any error
   }, [hasDeadlines]);
 
   const pending = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -46,9 +40,9 @@ function UpNext({ user, counts }) {
         <span className="font-medium">Review →</span>
       </Link>
     );
-  if (!hasDeadlines || next === null) return null;
-  if (next === undefined) return <div className="h-[74px] animate-pulse rounded-2xl bg-zinc-200/60" aria-hidden="true" />;
-  const [n, unit] = timeLeft(next.countdown_to);
+  if (!hasDeadlines || timeline === null || timeline?.next_deadline === null) return null;
+  if (timeline === undefined) return <div className="h-[74px] animate-pulse rounded-2xl bg-zinc-200/60" aria-hidden="true" />;
+  const { next_deadline: next, next_deadline_left: left } = timeline;
   return (
     <Link to="/deadlines" className="card bg-base-100 shadow-xs ring-1 ring-base-300 group flex flex-row flex-wrap items-center gap-x-6 gap-y-2 p-5 transition hover:ring-teal-600/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-700 text-white"><Icon>{TOOLS.deadlines.icon}</Icon></span>
@@ -57,8 +51,8 @@ function UpNext({ user, counts }) {
         <p className="font-semibold">{next.phase} {next.status === "grace" ? "grace time ends" : "is due"} {when(next.countdown_to)}</p>
       </div>
       <p className="text-right">
-        <span className="block text-2xl font-semibold tabular-nums leading-none">{n}</span>
-        <span className="text-xs text-zinc-500">{unit}{n === 1 ? "" : "s"} left</span>
+        <span className="block text-2xl font-semibold tabular-nums leading-none">{left.count}</span>
+        <span className="text-xs text-zinc-500">{left.unit} left</span>
       </p>
     </Link>
   );

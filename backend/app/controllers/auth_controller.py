@@ -6,7 +6,8 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models.user import User
 from app.schemas.user import SignupOptionsOut, Token, UserCreate, UserOut
-from app.security import DEVICE_COOKIE, DEVICE_TTL, create_device_token, device_account
+from app.config import settings
+from app.security import DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -36,13 +37,18 @@ def login(
         DEVICE_COOKIE, create_device_token(form.username), max_age=int(DEVICE_TTL.total_seconds()),
         path="/api/auth/login", httponly=True, samesite="strict",
     )
+    # The browser's session (security.SESSION_COOKIE); the body's token is for Swagger and API clients.
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=settings.jwt_expire_minutes * 60, path="/api", httponly=True, samesite="strict"
+    )
     return Token(access_token=token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Ends every session of this person, not just this browser: a copied token stops working too.
     auth_service.logout_everywhere(db, user)
+    response.delete_cookie(SESSION_COOKIE, path="/api", httponly=True, samesite="strict")
 
 
 @router.get("/me", response_model=UserOut)

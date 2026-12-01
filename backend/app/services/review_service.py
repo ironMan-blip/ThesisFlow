@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
-from app.services import progress_service, thesis_service
+from app.schemas.proposal import SECTION_LABELS
+from app.schemas.thesis import ReviewBoardOut, ThesisDetailOut
+from app.services import notification_service, progress_service, thesis_service
+
+DECIDED = {ReviewStatus.approved: "approved", ReviewStatus.changes_requested: "needs changes", ReviewStatus.rejected: "rejected"}
 
 
 def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Thesis:
@@ -23,6 +27,8 @@ def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Th
         raise HTTPException(status.HTTP_409_CONFLICT, "This thesis is archived, so its review is closed")
     if progress_service.thesis_standing(db, thesis).frozen:
         raise HTTPException(status.HTTP_409_CONFLICT, "This group is frozen, so its review is closed")
+    # Loaded before the lock: a decision made meanwhile (double-click, second tab) must be seen, not overwritten.
+    db.refresh(version)
     return thesis
 
 
@@ -39,6 +45,31 @@ def review_state(db: Session, thesis: Thesis, s: progress_service.Standing | Non
         return False, None
     latest = thesis.versions[0] if thesis.versions else None
     return True, latest.id if latest is not None and _in_current_phase(thesis, latest) else None
+
+
+def mark(db: Session, user: User, thesis: Thesis, row: ThesisDetailOut, s: progress_service.Standing | None = None) -> None:
+    """Flags on row's versions and threads what the user may do, by the same rules the write calls below enforce."""
+    open_, target = review_state(db, thesis, s)
+    reviewer = user.role == Role.faculty  # callers pass only theses the user reviews or belongs to
+    for v in row.versions:
+        takes_review = open_ and v.id == target
+        v.can_comment = reviewer and takes_review
+        v.can_decide = takes_review and thesis.supervisor_id == user.id and v.review_status == ReviewStatus.pending
+        for t in v.threads:
+            t.can_reply = open_ and not t.resolved
+            t.can_resolve = reviewer and t.can_reply
+
+
+def board(db: Session, user: User) -> ReviewBoardOut:
+    """Faculty: theses they supervise or co-supervise; a student: their own thesis. Only those with a version."""
+    if user.role == Role.faculty:
+        rows = thesis_service.list_theses(db, user)  # already marked
+    elif user.thesis is not None:
+        rows = [ThesisDetailOut.model_validate(user.thesis)]
+        mark(db, user, user.thesis, rows[0])
+    else:
+        rows = []
+    return ReviewBoardOut(reviewer=user.role == Role.faculty, theses=[r for r in rows if r.versions])
 
 
 def _require_latest(db: Session, thesis: Thesis, version: ProposalVersion) -> None:
@@ -64,6 +95,10 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
         # Final once made, so the group can rely on it; a new upload takes a fresh decision.
         raise HTTPException(status.HTTP_409_CONFLICT, "This version is already decided. A new upload takes a new decision")
     version.review_status, version.review_note, version.reviewed_at = decision, note, datetime.now(timezone.utc)
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"Proposal v{version.version_no} {DECIDED[decision]}",
+        f"{user.full_name}: {note}" if note else f"{user.full_name} approved version {version.version_no}.", "/review",
+    )
     db.commit()
 
 
@@ -73,27 +108,36 @@ def open_thread(db: Session, user: User, version_id: int, section: ProposalSecti
     thesis = _open_thesis(db, user, version)  # can_view limits faculty to their own theses
     _require_latest(db, thesis, version)
     db.add(FeedbackThread(version_id=version.id, section=section, comments=[FeedbackComment(author_id=user.id, body=body)]))
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"New comment on {SECTION_LABELS[section]} (v{version.version_no})",
+        f"{user.full_name}: {body}", "/review",
+    )
     db.commit()
 
 
-def _thread(db: Session, user: User, thread_id: int) -> FeedbackThread:
+def _thread(db: Session, user: User, thread_id: int) -> tuple[FeedbackThread, Thesis]:
     thread = db.get(FeedbackThread, thread_id)
     if thread is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Comment not found")
-    _open_thesis(db, user, thread.version)
-    return thread
+    thesis = _open_thesis(db, user, thread.version)
+    db.refresh(thread)  # under the thesis lock, so a resolve made meanwhile is seen
+    return thread, thesis
 
 
 def reply(db: Session, user: User, thread_id: int, body: str) -> None:
     """Any group member or reviewer replies to an open thread, on any version."""
-    thread = _thread(db, user, thread_id)
+    thread, thesis = _thread(db, user, thread_id)
     if thread.resolved:
         raise HTTPException(status.HTTP_409_CONFLICT, "This comment is resolved, so it takes no more replies")
     db.add(FeedbackComment(thread_id=thread.id, author_id=user.id, body=body))
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"New reply on {SECTION_LABELS[thread.section]} (v{thread.version.version_no})",
+        f"{user.full_name}: {body}", "/review",
+    )
     db.commit()
 
 
 def resolve(db: Session, user: User, thread_id: int) -> None:
-    thread = _thread(db, user, thread_id)
+    thread, _ = _thread(db, user, thread_id)
     thread.resolved = True
     db.commit()

@@ -15,7 +15,7 @@ _DUMMY_HASH = hash_password("timing-equaliser")
 # Same text for every clash, so sign-up can't reveal which IDs or emails have accounts. Someone who really applied
 # logs in with their password: login (which needs that password) then says whether the request is waiting or expired.
 REGISTER_TAKEN = (
-    "This ID number or email can't be registered. If you already applied, log in with your password to see "
+    "This ID number, email or initials can't be registered. If you already applied, log in with your password to see "
     "your request's status. If you didn't, contact the coordinator"
 )
 
@@ -85,9 +85,15 @@ def register(db: Session, data: UserCreate) -> User:
     for u in stale:
         db.delete(u)
     db.flush()
-    return create_user(
-        db, data.email, data.id_number, data.full_name, data.password, data.role, approved=False, initials=data.initials
-    )
+    try:
+        return create_user(
+            db, data.email, data.id_number, data.full_name, data.password, data.role, approved=False, initials=data.initials
+        )
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_409_CONFLICT:
+            raise
+        # create_user names the clash (initials, or a parallel sign-up); sign-up must not say which.
+        raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN) from None
 
 
 def ensure_admin(db: Session) -> User:

@@ -5,12 +5,18 @@ from app.database import get_db
 from app.deps import require_roles
 from app.models.user import Role, User
 from app.schemas.proposal import CommentIn, ReviewIn, ThreadIn
+from app.schemas.thesis import ReviewBoardOut
 from app.services import review_service
 
-# Proposal review (F13). Each call returns nothing: the page reloads the proposal or thesis list it shows.
+# Proposal review (F13). The page reads GET /review; each write returns nothing and the page reloads it.
 router = APIRouter(prefix="/api/proposals", tags=["review"])
 faculty = require_roles(Role.faculty)
 member = require_roles(Role.faculty, Role.student)
+
+
+@router.get("/review", response_model=ReviewBoardOut)
+def board(user: User = Depends(member), db: Session = Depends(get_db)):
+    return review_service.board(db, user)
 
 
 @router.put("/versions/{version_id}/review", status_code=status.HTTP_204_NO_CONTENT)

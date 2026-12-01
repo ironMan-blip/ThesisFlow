@@ -7,7 +7,15 @@ from app.models.milestone import Phase
 from app.models.supervision import MAX_CHOICES, REPLY_DAYS, RequestState
 from app.models.thesis import ThesisStatus
 from app.models.user import Role
-from app.schemas.proposal import MAX_FEEDBACK_CHARS, ProposalVersionOut, TitleChangeOut, mark_versions
+from app.schemas.proposal import (
+    DECISION_LABELS,
+    MAX_FEEDBACK_CHARS,
+    SECTION_LABELS,
+    OptionOut,
+    ProposalVersionOut,
+    TitleChangeOut,
+    mark_versions,
+)
 
 
 class PersonOut(BaseModel):
@@ -67,14 +75,22 @@ class ThesisDetailOut(ThesisOut):
     title_change_request: TitleChangeOut | None = None  # a change waiting for the supervisor
     is_supervisor: bool = False  # the viewer is the supervisor (not the co-supervisor): decides title changes and deferral
     can_defer: bool = False  # supervisor only: can set (P3 submitted this semester) or undo a pending deferral
-    review_open: bool = False  # an active, unfrozen thesis: open comments take replies
-    review_version_id: int | None = None  # the version that takes a decision and new comments (review_service.review_state)
-    max_feedback_chars: int = MAX_FEEDBACK_CHARS
 
     @model_validator(mode="after")
     def _mark_versions(self):
         mark_versions(self.versions)
         return self
+
+
+class ReviewBoardOut(BaseModel):
+    """The proposal review page (F13): the viewer's theses that have versions, each version and thread flagged with what
+    the viewer may do, and the choices its forms offer."""
+
+    reviewer: bool  # faculty: comments and decides; a student reads and replies
+    theses: list[ThesisDetailOut]
+    sections: list[OptionOut] = [OptionOut(value=k, label=v) for k, v in SECTION_LABELS.items()]
+    decisions: list[OptionOut] = [OptionOut(value=k, label=v) for k, v in DECISION_LABELS.items()]
+    max_feedback_chars: int = MAX_FEEDBACK_CHARS
 
 
 class SupervisionRequestOut(ThesisOut):

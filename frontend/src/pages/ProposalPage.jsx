@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, download, upload } from "../api/client";
 import { Alerts, EmptyState, Icon, ICONS, PageHeader, Skeleton, VersionInfo } from "../components/ui";
-import { Review, ReviewBadge } from "../components/Review";
+import { ReviewBadge } from "../components/Review";
 import { when } from "../format";
 import { useAction } from "../useAction";
 
@@ -10,10 +11,6 @@ export default function ProposalPage() {
   const [fileName, setFileName] = useState("");
   const [progress, setProgress] = useState(0); // share of the file sent, 0 to 1
   const { busy, error, notice, setError, run } = useAction();
-  const review = useAction(); // replies to the supervisor's comments, with their own messages beside the versions
-
-  const reload = async () => setProposal(await api("/proposals/mine"));
-
   useEffect(() => {
     api("/proposals/mine").then(setProposal).catch((err) => setError(err.message));
   }, [setError]);
@@ -39,7 +36,7 @@ export default function ProposalPage() {
       <PageHeader title="Proposal" intro="Upload a new version of your proposal and see everything you have handed in." help={[
         "Each upload is saved as a new version of your current phase, under your thesis ID. Every version is kept.",
         "Your latest upload is your submission. If it was on time, it is final once the due date passes; otherwise you can still upload during grace. Versions can't be deleted.",
-        "Your supervisor reviews your latest version: they comment on sections, which you can reply to, and approve it, ask for changes or reject it.",
+        "Your supervisor reviews your latest version on Proposal review: they comment on sections, which you can reply to, and approve it, ask for changes or reject it.",
       ]} />
 
       <div className="grid items-start gap-6 lg:grid-cols-5">
@@ -113,7 +110,10 @@ export default function ProposalPage() {
           <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
             <h2 className="font-semibold">Versions</h2>
             {proposal?.versions.length > 0 && (
-              <span className="text-sm tabular-nums text-zinc-500">{proposal.versions.length} total</span>
+              <div className="flex items-center gap-3 text-sm">
+                <span className="tabular-nums text-zinc-500">{proposal.versions.length} total</span>
+                <Link to="/review" className="link link-primary">Review and comments →</Link>
+              </div>
             )}
           </div>
           {!proposal ? (
@@ -131,14 +131,9 @@ export default function ProposalPage() {
                       <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                     </div>
                   </div>
-                  <Review v={v} open={proposal.review_open} target={proposal.review_version_id} maxChars={proposal.max_feedback_chars}
-                    run={review.run} busy={review.busy} reload={reload} />
                 </li>
               ))}
             </ul>
-          )}
-          {(review.error || review.notice) && (
-            <div className="border-t border-zinc-200 px-6 py-4"><Alerts error={review.error} notice={review.notice} onDismiss={review.clear} /></div>
           )}
         </section>
       </div>

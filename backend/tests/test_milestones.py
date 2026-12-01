@@ -139,6 +139,7 @@ def test_student_late_days_and_penalty(client, db):
     put(client, coord, "P3", now + timedelta(days=2))
     timeline = client.get("/api/milestones", headers=coord).json()
     assert timeline["next_deadline"]["phase"] == "P1"  # P1 grace ends in ~1 day, before P3 and P2
+    assert timeline["next_deadline_left"] == {"count": 1, "unit": "day"}  # by the server clock, whole days
     assert timeline["current_semester_id"] == timeline["semesters"][0]["id"]
 
     assert upload(client, s).status_code == 201  # late upload in grace is accepted
@@ -443,3 +444,13 @@ def test_deadline_and_registration_saves_wait_for_each_other(tables):
                 b.rollback()
     finally:
         _drop_semesters_from(sid)
+
+
+def test_coordinator_asking_for_an_unknown_semester_gets_404(client, db):
+    coord = auth(client, db, "c@x.com", Role.coordinator)
+    assert client.get("/api/milestones?semester_id=999999", headers=coord).status_code == 404
+    # Past Postgres's integer range: a 422 (app.main.bad_value), and later requests still work.
+    assert client.get("/api/milestones?semester_id=99999999999999", headers=coord).status_code == 422
+    assert client.get("/api/milestones", headers=coord).status_code == 200
+    # Everyone else always sees the current semester, whatever they pass.
+    assert client.get("/api/milestones?semester_id=999999", headers=auth(client, db, "s@x.com")).status_code == 200

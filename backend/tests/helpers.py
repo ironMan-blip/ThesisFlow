@@ -8,6 +8,7 @@ from sqlalchemy import update
 from app.models.group import MIN_MEMBERS, Group, GroupMember
 from app.models.semester import Semester
 from app.models.user import DELETION_DELAY, Role, User
+from app.security import SESSION_COOKIE
 from app.services import account_service, auth_service, group_service
 
 
@@ -34,6 +35,8 @@ def auth(client, db, email, role=Role.student):
     id_number = str(next(_id_numbers))
     auth_service.create_user(db, email, id_number, "U", "Password123", role)
     token = client.post("/api/auth/login", data={"username": id_number, "password": "Password123"}).json()["access_token"]
+    # Tests sign in by header only: a session cookie left in the client would sign in requests sent without one.
+    client.cookies.delete(SESSION_COOKIE)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -65,8 +68,7 @@ def ask_supervisor(client, db, student, supervisor):
 def form_group(client, db, student, supervisor=None):
     """Student's group asks a supervisor (made here unless given) and the supervisor accepts. Returns the supervisor's headers."""
     supervisor = supervisor or auth(client, db, f"sup{next(_id_numbers)}@x.com", Role.faculty)
-    make_group(client, db, student)
-    res = client.post("/api/theses/mine", headers=student, json={"supervisor_id": me(client, supervisor)["id"]})
+    res = ask_supervisor(client, db, student, supervisor)
     assert res.status_code == 201, res.json()
     tid = res.json()["thesis"]["id"]
     assert client.post(f"/api/theses/requests/{tid}/accept", headers=supervisor).status_code == 204
