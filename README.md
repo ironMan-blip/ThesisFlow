@@ -364,6 +364,7 @@ backend/app/
   security.py   password hashing and JWTs
   passwords.py  password strength rules (sign-up and ADMIN_PASSWORD)
   virus_scan.py ClamAV scan of uploads
+  uploads.py    upload folders, scan-or-refuse and the PDF safety check (proposals and receipts)
   config.py     settings from .env
   seed.py       dev test data
 backend/alembic/versions/   DB migrations

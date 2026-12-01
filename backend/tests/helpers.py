@@ -68,8 +68,7 @@ def ask_supervisor(client, db, student, supervisor):
 def form_group(client, db, student, supervisor=None):
     """Student's group asks a supervisor (made here unless given) and the supervisor accepts. Returns the supervisor's headers."""
     supervisor = supervisor or auth(client, db, f"sup{next(_id_numbers)}@x.com", Role.faculty)
-    make_group(client, db, student)
-    res = client.post("/api/theses/mine", headers=student, json={"supervisor_id": me(client, supervisor)["id"]})
+    res = ask_supervisor(client, db, student, supervisor)
     assert res.status_code == 201, res.json()
     tid = res.json()["thesis"]["id"]
     assert client.post(f"/api/theses/requests/{tid}/accept", headers=supervisor).status_code == 204

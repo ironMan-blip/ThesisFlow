@@ -39,7 +39,8 @@ from app.models.user import Role, User
 from app.schemas.expense import BudgetOut, BudgetSummary, CategoryTotal, ExpenseListOut, ExpenseOut
 from app.schemas.milestone import DHAKA
 from app.schemas.thesis import PersonOut, ThesisOut
-from app.services import proposal_service, thesis_service
+from app import uploads
+from app.services import thesis_service
 
 CHUNK = 1024 * 1024
 # The first bytes of each allowed receipt type. The type comes from the bytes, never from what the browser says.
@@ -276,9 +277,9 @@ def _save_receipt(file: UploadFile) -> Stored:
                 if size > max_bytes:
                     raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"The receipt is larger than {MAX_RECEIPT_MB} MB")
                 out.write(chunk)
-        proposal_service._scan(path)  # fails closed; before parsing, so pypdf never reads a known-bad file
+        uploads.scan(path)  # fails closed; before parsing, so pypdf never reads a known-bad file
         if content_type == "application/pdf":
-            proposal_service._check_pdf(path)  # no scripts or auto-run actions; keeps only a clean rewrite
+            uploads.check_pdf(path)  # no scripts or auto-run actions; keeps only a clean rewrite
     except BaseException:
         path.unlink(missing_ok=True)
         raise

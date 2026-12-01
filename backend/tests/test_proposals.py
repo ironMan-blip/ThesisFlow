@@ -8,7 +8,7 @@ from pypdf.annotations import Link
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 from sqlalchemy import select, update
 
-from app import rate_limit, virus_scan
+from app import rate_limit, uploads, virus_scan
 from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.proposal import ProposalVersion
@@ -439,7 +439,7 @@ def test_upload_refused_if_the_group_changed_while_the_file_was_saved(client, db
     r = upload(client, h)
     assert (r.status_code, r.json()["detail"]) == (409, "Your thesis group changed during the upload, try again")
     assert db.scalar(select(ProposalVersion)) is None
-    assert not list((proposal_service._upload_dir()).iterdir())
+    assert not list((uploads.folder("proposals")).iterdir())
 
 
 

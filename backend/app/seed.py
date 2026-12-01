@@ -11,6 +11,7 @@ teammate-finder profiles; one sign-up awaiting approval, one deletion request, o
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from app import uploads
 from app.config import settings
 from app.database import SessionLocal
 from app.models import (
@@ -22,7 +23,6 @@ from app.models.group import Group, GroupMember, Invitation, StudentProfile
 from app.models.user import Role
 from app.security import hash_password
 from app.services import auth_service, progress_service
-from app.services.proposal_service import _upload_dir
 
 FACULTY = [
     ("faculty@bracu.ac.bd", "20000001", "Demo Faculty", "DF"),
@@ -162,7 +162,7 @@ def main():
                 versions = []
                 for v in range(1, n_versions + 1):
                     data = _pdf(f"{title} - draft {v}")
-                    path = _upload_dir() / f"{uuid.uuid4().hex}.pdf"
+                    path = uploads.folder("proposals") / f"{uuid.uuid4().hex}.pdf"
                     path.write_bytes(data)
                     written.append(path)
                     versions.append(ProposalVersion(

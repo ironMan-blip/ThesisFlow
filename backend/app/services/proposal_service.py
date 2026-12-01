@@ -1,15 +1,13 @@
-import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
 from fastapi import HTTPException, UploadFile, status
-from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session
 
-from app import rate_limit, virus_scan
+from app import rate_limit, uploads
 from app.config import settings
 from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
@@ -18,30 +16,8 @@ from app.models.user import User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
 from app.services import progress_service, semester_service, thesis_service
 
-CHUNK = 1024 * 1024
-# Content a PDF viewer could run or hand to the OS: scripts, launch actions, attached files, XFA forms.
-# /EF holds a file spec's embedded file (e.g. in a FileAttachment annotation); /3DD a 3D model, which can carry scripts.
-ACTIVE_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/EmbeddedFile", "/EF", "/XFA", "/RichMedia", "/3DD"}
-# /GoToR opens another file: a UNC path (\\host\share) makes Windows send the reader's login hash to that host.
-# Sound, Movie and Rendition play embedded media, more parser surface in the reader for no proposal content.
-ACTIVE_ACTIONS = {
-    "/JavaScript", "/Launch", "/ImportData", "/GoToE", "/GoToR", "/RichMediaExecute", "/SubmitForm",
-    "/Sound", "/Movie", "/Rendition",
-}
-# Annotations that hold or play media, attached files or 3D models.
-MEDIA_ANNOTATIONS = {"/Sound", "/Movie", "/Screen", "/FileAttachment", "/3D"}
-LINK_SCHEMES = ("http://", "https://", "mailto:")
-# Bounds the object walk, so a crafted file with millions of tiny objects can't tie up a worker.
-MAX_PDF_OBJECTS = 200_000
-log = logging.getLogger(__name__)
 # Each new version is a stored PDF and versions are never deleted (SRS F11), so without a cap one student could fill the disk.
 MAX_VERSIONS_PER_PHASE = 20
-
-
-def _upload_dir() -> Path:
-    path = Path(settings.upload_dir) / "proposals"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 def _upload_block(
@@ -169,98 +145,6 @@ def _refresh_user(db: Session, user: User) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account no longer exists") from None
 
 
-def _scan(path: Path) -> None:
-    # Fails closed: with no scanner, nothing is stored unchecked.
-    try:
-        found = virus_scan.scan(path)
-    except virus_scan.ScannerUnavailable as exc:
-        log.error("Virus scan unavailable, upload refused: %s", exc)
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "The virus scanner isn't ready, so uploads are paused. Try again in a few minutes",
-            headers={"Retry-After": "30"},
-        ) from None
-    if found:
-        log.warning("Upload refused, ClamAV found %s", found)
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, f"This file contains malware ({found}), so it wasn't stored"
-        )
-
-
-def _web_link(uri: object) -> bool:
-    # Allowlist, not blocklist: file:, smb:, \\host and OS protocol handlers (ms-msdt:, ...) all open more than a page.
-    text = uri.decode("latin-1") if isinstance(uri, bytes) else str(uri or "")
-    return text.strip().lower().startswith(LINK_SCHEMES)
-
-
-def _goto_only(open_action: object) -> bool:
-    # What LaTeX and Word write: a page to open at (a destination array) or a GoTo action with nothing chained after it.
-    if isinstance(open_action, ArrayObject):
-        return True
-    if not isinstance(open_action, DictionaryObject) or "/S" not in open_action:
-        return False
-    return open_action["/S"] == "/GoTo" and "/Next" not in open_action  # [], not .get: resolves an indirect /S
-
-
-def _check_pdf(path: Path) -> None:
-    """Refuse anything a PDF reader can't open, an encrypted file (it can't be checked), or one with active content.
-    Then replace the file with a clean rewrite of what was checked."""
-    try:
-        reader = PdfReader(path, strict=False)
-        if reader.is_encrypted:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "PDF must not be password-protected")
-        if len(reader.pages) == 0:
-            raise ValueError("no pages")
-        # Walk everything reachable from the trailer, as a viewer would; escaped and compressed names come out decoded.
-        stack, seen = [reader.trailer], set()
-        while stack:
-            obj = stack.pop()
-            if isinstance(obj, IndirectObject):
-                if (obj.idnum, obj.generation) in seen:
-                    continue
-                seen.add((obj.idnum, obj.generation))
-                if len(seen) > MAX_PDF_OBJECTS:
-                    raise ValueError("too many objects")
-                stack.append(obj.get_object())
-            elif isinstance(obj, DictionaryObject):
-                # obj["/S"], not .get: it resolves an indirect /S, which viewers follow too.
-                action = obj["/S"] if "/S" in obj else None
-                subtype = obj["/Subtype"] if "/Subtype" in obj else None
-                if ACTIVE_KEYS.intersection(obj) or action in ACTIVE_ACTIONS or subtype in MEDIA_ANNOTATIONS:
-                    raise HTTPException(
-                        status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        "PDF must not contain scripts, attached files, media or interactive forms",
-                    )
-                if "/AA" in obj or ("/OpenAction" in obj and not _goto_only(obj["/OpenAction"])):
-                    # Actions that run without a click (on open, on page view, on hover) could call a web link and
-                    # tell the uploader when and from where the supervisor opened the file. Clicked links stay allowed.
-                    raise HTTPException(
-                        status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        "PDF must not run actions by itself when opened; links must only open when clicked",
-                    )
-                if action == "/URI" and not _web_link(obj["/URI"] if "/URI" in obj else None):
-                    raise HTTPException(
-                        status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        "PDF links must be web (http or https) or email (mailto) links",
-                    )
-                stack.extend(dict.values(obj))  # raw values, so references are walked once via `seen`
-            elif isinstance(obj, ArrayObject):
-                stack.extend(list.__iter__(obj))
-        # Store pypdf's rewrite, not the upload: it holds only what was walked above, so a viewer that reads the
-        # file differently (an orphan object, an older revision) can't find anything the check never saw.
-        out = path.with_suffix(".tmp")
-        try:
-            with out.open("wb") as f:
-                PdfWriter(clone_from=reader).write(f)
-            out.replace(path)
-        finally:
-            out.unlink(missing_ok=True)
-    except HTTPException:
-        raise
-    except Exception:  # pypdf raises many kinds of errors on broken files
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be a PDF") from None
-
-
 def _save_pdf(file: UploadFile) -> tuple[str, int]:
     """Stream the upload to disk. Rejects non-PDF and oversized files. Returns the stored name and size."""
     max_bytes = settings.max_upload_mb * 1024 * 1024
@@ -268,20 +152,20 @@ def _save_pdf(file: UploadFile) -> tuple[str, int]:
     if head != b"%PDF-":
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be a PDF")
     stored = f"{uuid.uuid4().hex}.pdf"
-    path = _upload_dir() / stored
+    path = uploads.folder("proposals") / stored
     size = len(head)
     try:
         with path.open("wb") as out:
             out.write(head)
-            while chunk := file.file.read(CHUNK):
+            while chunk := file.file.read(uploads.CHUNK):
                 size += len(chunk)
                 if size > max_bytes:
                     raise HTTPException(
                         status.HTTP_413_CONTENT_TOO_LARGE, f"File is larger than {settings.max_upload_mb} MB"
                     )
                 out.write(chunk)
-        _scan(path)  # before parsing, so pypdf never reads a known-bad file
-        _check_pdf(path)
+        uploads.scan(path)  # before parsing, so pypdf never reads a known-bad file
+        uploads.check_pdf(path)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -356,7 +240,7 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         raise
     finally:
         if not keep_new_file:
-            (_upload_dir() / stored).unlink(missing_ok=True)
+            (uploads.folder("proposals") / stored).unlink(missing_ok=True)
     db.refresh(thesis)
     return get_mine(db, user)
 
@@ -418,7 +302,7 @@ def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, st
     version = db.get(ProposalVersion, version_id)
     if version is None or not thesis_service.can_view(user, version.proposal.thesis):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
-    path = _upload_dir() / version.stored_filename
+    path = uploads.folder("proposals") / version.stored_filename
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing on the server")
     return path, version.original_filename

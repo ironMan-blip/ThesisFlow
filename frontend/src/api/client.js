@@ -2,8 +2,6 @@
 // The session is an HttpOnly cookie the backend sets at login, so page scripts never hold the token.
 // Every request carries this header: the backend refuses cookie-signed writes without it (CSRF).
 const CSRF = { "X-ThesisFlow": "1" };
-// Sessions used to live here; drop any token an older build left behind.
-localStorage.removeItem("token");
 
 class ApiError extends Error {
   constructor(status, message) {
