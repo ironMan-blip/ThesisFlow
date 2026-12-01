@@ -137,3 +137,27 @@ def test_earlier_phase_version_takes_no_decision(client, db):
     assert client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "more"}).status_code == 409
     # Open comments on the old version still take replies.
     assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "fixed in P2"}).status_code == 204
+
+
+def test_decision_and_resolve_made_meanwhile_are_seen(client, db, monkeypatch):
+    # Another request (double-click, second tab) commits between this one loading the row and taking the thesis lock.
+    from sqlalchemy import text
+
+    from app.services import review_service
+
+    h, sup = supervised_student(client, db, "race@x.com")
+    upload(client, h)
+    v = _latest(client, h)
+    url = f"/api/proposals/versions/{v['id']}"
+    client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "hi"})
+    tid = _latest(client, h)["threads"][0]["id"]
+    real = review_service._open_thesis
+
+    def meanwhile(db_, user, version):
+        db_.connection().execute(text("UPDATE proposal_versions SET review_status = 'rejected', review_note = 'no' WHERE id = :i"), {"i": v["id"]})
+        db_.connection().execute(text("UPDATE feedback_threads SET resolved = true WHERE id = :i"), {"i": tid})
+        return real(db_, user, version)
+
+    monkeypatch.setattr(review_service, "_open_thesis", meanwhile)
+    assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
+    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "late"}).status_code == 409

@@ -472,3 +472,21 @@ def test_title_saved_before_the_visible_text_rule_still_uploads_and_can_be_chang
     assert upload(client, h, title=legacy).status_code == 201  # matches the saved title, so not stuck
     assert _ask_title(client, h, "\u200b").status_code == 422
     assert _ask_title(client, h, "My thesis").status_code == 201
+
+
+def test_title_set_while_the_file_was_saved_is_checked(client, db, monkeypatch):
+    # The thesis row was read before the lock; a title change approved meanwhile must still refuse the old title.
+    from app.models.thesis import Thesis
+
+    h = student(client, db, "s@x.com")
+    assert _upload_as(client, h, "Old").status_code == 201
+    thesis_id = db.get(User, me(client, h)["id"]).thesis_id
+    save = proposal_service._save_pdf
+
+    def save_then_change(file):
+        stored = save(file)
+        db.execute(update(Thesis).where(Thesis.id == thesis_id).values(title="New").execution_options(synchronize_session=False))
+        return stored
+
+    monkeypatch.setattr(proposal_service, "_save_pdf", save_then_change)
+    assert _upload_as(client, h, "Old").status_code == 422

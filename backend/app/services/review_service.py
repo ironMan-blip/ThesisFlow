@@ -23,6 +23,8 @@ def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Th
         raise HTTPException(status.HTTP_409_CONFLICT, "This thesis is archived, so its review is closed")
     if progress_service.thesis_standing(db, thesis).frozen:
         raise HTTPException(status.HTTP_409_CONFLICT, "This group is frozen, so its review is closed")
+    # Loaded before the lock: a decision made meanwhile (double-click, second tab) must be seen, not overwritten.
+    db.refresh(version)
     return thesis
 
 
@@ -81,6 +83,7 @@ def _thread(db: Session, user: User, thread_id: int) -> FeedbackThread:
     if thread is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Comment not found")
     _open_thesis(db, user, thread.version)
+    db.refresh(thread)  # under the thesis lock, so a resolve made meanwhile is seen
     return thread
 
 

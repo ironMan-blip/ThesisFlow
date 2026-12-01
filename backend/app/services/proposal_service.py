@@ -159,8 +159,9 @@ def _title_change_block(db: Session, thesis: Thesis) -> str | None:
 
 
 def _lock_thesis(db: Session, user: User) -> Thesis | None:
-    # Row lock so two uploads on one thesis never race on version numbers.
-    return db.scalar(select(Thesis).where(Thesis.id == user.thesis_id).with_for_update())
+    # Row lock so two uploads on one thesis never race on version numbers. populate_existing: the thesis may already
+    # be loaded from before the lock, and a title set or changed meanwhile must be seen.
+    return db.scalar(select(Thesis).where(Thesis.id == user.thesis_id).with_for_update().execution_options(populate_existing=True))
 
 
 def _refresh_user(db: Session, user: User) -> None:
