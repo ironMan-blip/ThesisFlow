@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Virus scanner for uploads (app.virus_scan). Not a secret: clamd has no host port.
     clamav_host: str = "clamav"
     clamav_port: int = 3310
+    # Notification emails (F14). Without a key they are only logged, so the app works without Brevo.
+    brevo_api_key: str | None = None
+    # Must be a sender verified in Brevo; defaults to the coordinator's address.
+    email_sender: str | None = None
     jwt_expire_minutes: int = 60 * 24
     upload_dir: str = "uploads"
     max_upload_mb: int = 20

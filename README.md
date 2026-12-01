@@ -139,6 +139,8 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | `ADMIN_PASSWORD` | required | Coordinator password. Set again on every backend start. |
 | `SEED_PASSWORD` | none | Password for the seed accounts. Only `app.seed` needs it. |
 | `MAX_UPLOAD_MB` | `20` | Largest proposal PDF allowed. |
+| `BREVO_API_KEY` | none | Brevo API key for notification emails. Without it, emails are only logged. |
+| `EMAIL_SENDER` | `ADMIN_EMAIL` | Sender address for those emails; must be verified in Brevo. |
 | `JWT_EXPIRE_MINUTES` | `1440` | How long a login lasts (24 hours). |
 
 ## Features
@@ -277,6 +279,13 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
 - The decision is a record for the group: it does not move phases or block uploads.
 - Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404.
+
+### 12. Notifications and email (F14)
+
+- Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
+- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), and a deadline set or changed by the coordinator (students of the groups held to it).
+- **Reminders** go to groups that haven't submitted, 3 days and 1 day before their own due date (an extension counts). Each goes out once per due date: moving a deadline sends fresh ones.
+- Each alert is also **emailed through Brevo**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute; each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Without `BREVO_API_KEY` emails are only logged; the bell still works.
 
 ## How it works
 
@@ -426,6 +435,9 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/expenses/{id}/approve`, `/reject` (`{note}` required) | the thesis's supervisor |
 | GET | `/api/expenses/{id}/receipt` | the thesis's students, supervisor and joined co-supervisor |
 | GET / PUT / DELETE | `/api/expenses/budget` (`{cap}`) | coordinator |
+| GET | `/api/notifications` (unread count, latest 30, email setting) | any signed-in user, own only |
+| POST | `/api/notifications/{id}/read`, `/api/notifications/read` (all) | any signed-in user, own only |
+| PUT | `/api/notifications/settings` (`{email_notifications}`) | any signed-in user |
 
 Full request/response shapes are at http://localhost:5174/docs.
 

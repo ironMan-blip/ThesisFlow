@@ -8,8 +8,11 @@ from sqlalchemy.orm import Session
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
+from app.schemas.proposal import SECTION_LABELS
 from app.schemas.thesis import ReviewBoardOut, ThesisDetailOut
-from app.services import progress_service, thesis_service
+from app.services import notification_service, progress_service, thesis_service
+
+DECIDED = {ReviewStatus.approved: "approved", ReviewStatus.changes_requested: "needs changes", ReviewStatus.rejected: "rejected"}
 
 
 def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Thesis:
@@ -92,6 +95,10 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
         # Final once made, so the group can rely on it; a new upload takes a fresh decision.
         raise HTTPException(status.HTTP_409_CONFLICT, "This version is already decided. A new upload takes a new decision")
     version.review_status, version.review_note, version.reviewed_at = decision, note, datetime.now(timezone.utc)
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"Proposal v{version.version_no} {DECIDED[decision]}",
+        f"{user.full_name}: {note}" if note else f"{user.full_name} approved version {version.version_no}.", "/review",
+    )
     db.commit()
 
 
@@ -101,28 +108,36 @@ def open_thread(db: Session, user: User, version_id: int, section: ProposalSecti
     thesis = _open_thesis(db, user, version)  # can_view limits faculty to their own theses
     _require_latest(db, thesis, version)
     db.add(FeedbackThread(version_id=version.id, section=section, comments=[FeedbackComment(author_id=user.id, body=body)]))
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"New comment on {SECTION_LABELS[section]} (v{version.version_no})",
+        f"{user.full_name}: {body}", "/review",
+    )
     db.commit()
 
 
-def _thread(db: Session, user: User, thread_id: int) -> FeedbackThread:
+def _thread(db: Session, user: User, thread_id: int) -> tuple[FeedbackThread, Thesis]:
     thread = db.get(FeedbackThread, thread_id)
     if thread is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Comment not found")
-    _open_thesis(db, user, thread.version)
+    thesis = _open_thesis(db, user, thread.version)
     db.refresh(thread)  # under the thesis lock, so a resolve made meanwhile is seen
-    return thread
+    return thread, thesis
 
 
 def reply(db: Session, user: User, thread_id: int, body: str) -> None:
     """Any group member or reviewer replies to an open thread, on any version."""
-    thread = _thread(db, user, thread_id)
+    thread, thesis = _thread(db, user, thread_id)
     if thread.resolved:
         raise HTTPException(status.HTTP_409_CONFLICT, "This comment is resolved, so it takes no more replies")
     db.add(FeedbackComment(thread_id=thread.id, author_id=user.id, body=body))
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, user), f"New reply on {SECTION_LABELS[thread.section]} (v{thread.version.version_no})",
+        f"{user.full_name}: {body}", "/review",
+    )
     db.commit()
 
 
 def resolve(db: Session, user: User, thread_id: int) -> None:
-    thread = _thread(db, user, thread_id)
+    thread, _ = _thread(db, user, thread_id)
     thread.resolved = True
     db.commit()

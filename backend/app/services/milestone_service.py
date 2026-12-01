@@ -9,7 +9,7 @@ from app.models.milestone import MilestoneTemplate, Phase
 from app.models.semester import Semester
 from app.models.user import Role, User
 from app.schemas.milestone import MilestoneIn, MilestoneOut, RegistrationIn, TimelineOut
-from app.services import progress_service
+from app.services import notification_service, progress_service
 
 DAY = timedelta(days=1)
 
@@ -135,8 +135,12 @@ def set_milestone(db: Session, phase: Phase, data: MilestoneIn) -> None:
     if phase == Phase.P1 and due_at <= registration_closes:
         # Groups can still register until then, so an earlier P1 deadline would catch them mid-registration.
         raise HTTPException(422, f"P1 can't be due before {semester.name}'s P1 registration closes")
-    db.merge(MilestoneTemplate(
+    before = current and (current.due_at, current.grace_days, current.penalty_per_day)
+    saved = db.merge(MilestoneTemplate(
         phase=phase, due_at=due_at, grace_days=data.grace_days, penalty_per_day=data.penalty_per_day,
         semester_id=semester.id,
     ))
+    db.flush()
+    if before != (due_at, data.grace_days, data.penalty_per_day):
+        notification_service.deadline_changed(db, saved, new=current is None)
     db.commit()

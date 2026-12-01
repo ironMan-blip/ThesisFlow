@@ -63,6 +63,8 @@ class User(Base):
     restart_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The coordinator approved the restart; the next semester rollover puts them back at P1, fresh.
     restart_approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # F14 email settings: off keeps the in-app bell only.
+    email_notifications: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     # post_update: users and theses point at each other, so this link is written in a second UPDATE.
     thesis = relationship("Thesis", foreign_keys=[thesis_id], post_update=True)

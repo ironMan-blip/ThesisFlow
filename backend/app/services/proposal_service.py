@@ -14,7 +14,7 @@ from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
 from app.models.user import User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
-from app.services import progress_service, semester_service, thesis_service
+from app.services import notification_service, progress_service, semester_service, thesis_service
 
 # Each new version is a stored PDF and versions are never deleted (SRS F11), so without a cap one student could fill the disk.
 MAX_VERSIONS_PER_PHASE = 20
@@ -231,6 +231,10 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             uploaded_by_id=user.id,
         ))
         progress_service.sync_deliverable(db, gm, user)
+        notification_service.notify(
+            db, notification_service.thesis_people(thesis, user), f"New proposal version v{(last or 0) + 1}",
+            f"{user.full_name} uploaded version {(last or 0) + 1} for {user.phase.value}: {title}", "/review",
+        )
         db.commit()
     except BaseException as exc:
         db.rollback()
@@ -258,6 +262,10 @@ def request_title_change(db: Session, user: User, title: str, abstract: str) -> 
     if (title, abstract) == (thesis.title, thesis.abstract):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That is already your title and abstract")
     db.add(TitleChange(thesis_id=thesis.id, title=title, abstract=abstract))
+    notification_service.notify(
+        db, [thesis.supervisor], "Title change requested",
+        f"{user.full_name} asked to change the title to: {title}. Decide within {TITLE_CHANGE_WINDOW.days} days.", "/theses",
+    )
     db.commit()
     db.refresh(thesis)
     return get_mine(db, user)
@@ -284,6 +292,10 @@ def decide_title_change(db: Session, supervisor: User, change_id: int, approve: 
     change.decided_at, change.approved = datetime.now(timezone.utc), approve
     if approve:
         thesis.title, thesis.abstract = change.title, change.abstract
+    notification_service.notify(
+        db, thesis.members, f"Title change {'approved' if approve else 'rejected'}",
+        f"{supervisor.full_name} {'approved' if approve else 'rejected'} the new title: {change.title}", "/proposal",
+    )
     db.commit()
 
 

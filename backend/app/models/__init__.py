@@ -1,5 +1,6 @@
 # Import every model here so Alembic autogenerate can see it.
 from app.models.meeting import Meeting, MeetingTask
+from app.models.notification import EmailOutbox, Notification
 from app.models.milestone import Deliverable, GroupMilestone, MilestoneTemplate, Phase
 from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.semester import Semester
@@ -10,5 +11,5 @@ from app.models.expense import Budget, Expense, ExpenseCategory, ExpenseStatus
 from app.models.group import Group, GroupMember, Invitation, InvitationStatus, StudentProfile
 
 __all__ = [
-    "Deliverable", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User",
+    "Deliverable", "EmailOutbox", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Notification", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User",
 ]
