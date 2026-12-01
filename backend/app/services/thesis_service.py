@@ -3,6 +3,9 @@ shares the thesis from then on (users.thesis_id); the group is formed when the s
 cancel the request or add a co-supervisor. Members who join before P1 registration share it too (group_service). It becomes active, with a
 thesis ID, when it registers for P1 (progress_service.register_p1), and only then can it upload.
 
+A group names up to three supervisors in order (supervision_service): the first is asked, and a decline, silence, a full
+supervisor or a deleted account moves on to the next; with none left the group waits in the coordinator's queue.
+
 A co-supervisor is optional and can only be added to a formed group. They join once both they and the supervisor
 accept; either declining just leaves the group without a co-supervisor, and the student can pick someone else.
 
@@ -23,12 +26,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.group import MIN_MEMBERS, Group, GroupMember
 from app.models.milestone import Phase
+from app.models.supervision import RequestState
 from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalVersion
 from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.proposal import TitleChangeOut
 from app.schemas.thesis import MyThesisOut, PersonOut, SupervisionRequestOut, ThesisDetailOut, ThesisOut, ThesisRequestIn
-from app.services import group_service, progress_service, semester_service
+from app.services import group_service, progress_service, semester_service, supervision_service
 
 
 def faculty(db: Session) -> list[User]:
@@ -102,6 +106,9 @@ def mine(db: Session, user: User) -> MyThesisOut:
         faculty_choices=[PersonOut.model_validate(f) for f in choices if t is None or f.id != t.supervisor_id],
         show_deferral_warning=live and t.status == ThesisStatus.active and t.deferrals > 0,
         show_p1_registration=live and user.phase == Phase.P1,
+        supervisor_options=supervision_service.options(db) if can_form_group else [],
+        choices=supervision_service.choices_of(db, t) if t is not None and t.status == ThesisStatus.pending else [],
+        in_queue=supervision_service.in_queue(t),
     )
 
 
@@ -136,9 +143,15 @@ def request_group(db: Session, user: User, data: ThesisRequestIn) -> MyThesisOut
     if block := _form_block(db, user, progress_service.standing(db, user).frozen):
         raise HTTPException(status.HTTP_409_CONFLICT, block)
     group = group_service.membership(db, user.id).group
-    thesis = Thesis(group=group, student=user, supervisor=_faculty(db, data.supervisor_id, "Supervisor"))
+    ids = [data.supervisor_id, *data.backup_ids]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a different supervisor for each choice")
+    names = ("Supervisor", "Second choice", "Third choice")
+    chosen = [_faculty(db, supervisor_id, names[i]) for i, supervisor_id in enumerate(ids)]
+    thesis = Thesis(group=group, student=user)
     for m in group.members:
         m.user.thesis = thesis
+    supervision_service.start(db, thesis, chosen, user)  # asks the first choice that has room
     db.commit()
     return mine(db, user)
 
@@ -184,6 +197,7 @@ def cancel(db: Session, user: User) -> MyThesisOut:
     thesis = user.thesis
     if thesis is None or thesis.status != ThesisStatus.pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "No pending thesis group request to cancel")
+    supervision_service.record(db, "cancelled", thesis, supervisor=thesis.supervisor, actor=user)
     _release_all(db, thesis)
     db.commit()
     db.refresh(user)
@@ -215,8 +229,18 @@ def _slot(thesis: Thesis, member: User) -> str | None:
 
 
 def requests_for(db: Session, member: User) -> list[SupervisionRequestOut]:
-    rows = db.scalars(_requests(member).order_by(Thesis.created_at))
-    return [SupervisionRequestOut(**ThesisOut.model_validate(t).model_dump(), slot=_slot(t, member)) for t in rows]
+    rows = list(db.scalars(_requests(member).order_by(Thesis.created_at)))
+    asked = supervision_service.asked_for(db, [t.id for t in rows], member.id)
+    out = []
+    for t in rows:
+        slot = _slot(t, member)
+        r = asked.get(t.id) if slot == "supervisor" else None
+        out.append(
+            SupervisionRequestOut(
+                **ThesisOut.model_validate(t).model_dump(), slot=slot, rank=r and r.rank, reply_by=r and r.reply_by
+            )
+        )
+    return out
 
 
 def count_requests(db: Session, member: User) -> int:
@@ -239,11 +263,9 @@ def decide(db: Session, member: User, thesis_id: int, accept: bool, co_superviso
         raise HTTPException(status.HTTP_409_CONFLICT, "The group is frozen, so no co-supervisor can join now")
     if slot == "supervisor":
         if accept:
-            thesis.status = ThesisStatus.formed  # active, with a thesis ID, once it registers for P1
-            # A co-supervisor named on an older request was part of what the supervisor just accepted.
-            thesis.co_supervisor_approved = thesis.co_supervisor_id is not None
+            supervision_service.accept(db, thesis, member)  # forms the group; refused at their limit
         else:
-            _release_all(db, thesis)  # declined: the group picks again
+            supervision_service.advance(db, thesis, RequestState.declined, actor=member)  # the next choice, or the queue
     elif not accept:
         thesis.clear_co_supervisor()  # either one declining: the group stays, without a co-supervisor
     elif slot == "co_supervisor":
@@ -316,9 +338,9 @@ def supervises_live(db: Session, member: User) -> bool:
 
 
 def drop_requests_to(db: Session, member: User) -> None:
-    """Their account is being deleted: drop requests they never accepted. Group requests go, like a decline (never
-    formed, so no versions); co-supervisor invites are withdrawn, leaving the group as it was."""
+    """Their account is being deleted: drop requests they never accepted. Group requests move on to the group's next
+    choice, like a decline; co-supervisor invites are withdrawn, leaving the group as it was."""
     for t in db.scalars(select(Thesis).where(Thesis.co_supervisor_id == member.id)):
         t.clear_co_supervisor()
-    for t in db.scalars(select(Thesis).where(Thesis.supervisor_id == member.id, Thesis.status == ThesisStatus.pending)).all():
-        _release_all(db, t)
+    supervision_service.drop_asked(db, member)  # groups asking them move on to their next choice, or the queue
+

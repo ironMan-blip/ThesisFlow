@@ -21,6 +21,10 @@ export const TOOLS = {
     to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   },
+  allocation: {
+    to: "/allocation", title: "Supervisor allocation", text: "Set how many groups a supervisor takes and place groups nobody could take.",
+    icon: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="12" cy="18" r="3" /><path d="M8.5 7.5 11 15.5M15.5 7.5 13 15.5" /></>,
+  },
   expenses: {
     to: "/expenses", title: "Expenses", text: "Thesis costs with receipts, the budget cap and supervisor approval.",
     icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,

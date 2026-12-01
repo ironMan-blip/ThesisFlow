@@ -3,6 +3,7 @@ from app.models.meeting import Meeting, MeetingTask
 from app.models.milestone import Deliverable, GroupMilestone, MilestoneTemplate, Phase
 from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.semester import Semester
+from app.models.supervision import AllocationEvent, FacultyProfile, RequestState, SupervisionSettings, SupervisorRequest
 from app.models.thesis import Thesis, ThesisStatus, TitleChange
 from app.models.user import Role, User
 from app.models.expense import Budget, Expense, ExpenseCategory, ExpenseStatus

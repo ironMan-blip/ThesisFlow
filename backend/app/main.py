@@ -10,13 +10,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
-from app.controllers import account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, proposal_controller, review_controller, semester_controller, thesis_controller
+from app.controllers import account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, proposal_controller, review_controller, semester_controller, supervision_controller, thesis_controller
 from app import virus_scan
 from app.config import settings
 from app.database import SessionLocal, get_db
 from app.deps import user_for_token
 from app.rate_limit import rate_limit
-from app.services import account_service, auth_service, progress_service
+from app.services import account_service, auth_service, progress_service, supervision_service
 
 # Only uploads are bigger than this, and only signed-in students upload.
 ANONYMOUS_BODY_LIMIT = 64 * 1024
@@ -47,6 +47,40 @@ async def _deletion_loop() -> None:
         await asyncio.sleep(DELETION_CHECK_SECONDS)
 
 
+def _advance_overdue_requests() -> None:
+    with SessionLocal() as db:
+        moved = supervision_service.advance_overdue(db)
+    if moved:
+        log.info("Supervisor requests with no answer moved on: %s groups", moved)
+
+
+async def _request_loop() -> None:
+    # A supervisor who doesn't answer within the reply window is skipped: the group's next choice is asked.
+    while True:
+        try:
+            await run_in_threadpool(_advance_overdue_requests)
+        except Exception:
+            log.exception("Moving overdue supervisor requests on failed; trying again next round")
+        await asyncio.sleep(DELETION_CHECK_SECONDS)
+
+
+def _advance_overdue_requests() -> None:
+    with SessionLocal() as db:
+        moved = supervision_service.advance_overdue(db)
+    if moved:
+        log.info("Supervisor requests with no answer moved on: %s groups", moved)
+
+
+async def _request_loop() -> None:
+    # A supervisor who doesn't answer within the reply window is skipped: the group's next choice is asked.
+    while True:
+        try:
+            await run_in_threadpool(_advance_overdue_requests)
+        except Exception:
+            log.exception("Moving overdue supervisor requests on failed; trying again next round")
+        await asyncio.sleep(DELETION_CHECK_SECONDS)
+
+
 async def _warm_up_scanner() -> None:
     # In the background, so startup never waits on clamd. It may still be loading signatures, so keep trying.
     stored = Path(settings.upload_dir, "proposals").glob("*.pdf")
@@ -66,7 +100,7 @@ async def lifespan(_: FastAPI):
     with SessionLocal() as db:
         auth_service.ensure_admin(db)
         progress_service.ensure_semester(db)
-    tasks = [asyncio.create_task(_deletion_loop()), asyncio.create_task(_warm_up_scanner())]
+    tasks = [asyncio.create_task(_deletion_loop()), asyncio.create_task(_request_loop()), asyncio.create_task(_warm_up_scanner())]
     yield
     for task in tasks:
         task.cancel()
@@ -133,6 +167,7 @@ app.include_router(thesis_controller.router)
 app.include_router(group_controller.router)
 app.include_router(meeting_controller.router)
 app.include_router(expense_controller.router)
+app.include_router(supervision_controller.router)
 app.include_router(semester_controller.router)
 
 

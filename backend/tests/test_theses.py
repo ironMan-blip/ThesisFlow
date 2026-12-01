@@ -171,7 +171,10 @@ def test_declines_and_cancel(client, db):
     sup = auth(client, db, "sup@x.com", Role.faculty)
     tid = ask(client, db, s, sup).json()["thesis"]["id"]
     assert answer(client, sup, tid, yes=False) == 204
-    assert mine(client, s)["thesis"] is None and mine(client, s)["can_form_group"] is True
+    # The only choice declined: the group waits for the coordinator to place it (F8), and can cancel to choose again.
+    state = mine(client, s)
+    assert (state["thesis"]["status"], state["thesis"]["supervisor"], state["in_queue"], state["can_form_group"]) == ("pending", None, True, False)
+    assert client.delete("/api/theses/mine", headers=s).json()["thesis"] is None and mine(client, s)["can_form_group"] is True
 
     ask(client, db, s, sup)
     assert client.delete("/api/theses/mine", headers=s).json()["thesis"] is None
@@ -468,7 +471,8 @@ def test_a_deletion_drops_requests_not_yet_accepted(client, db):
     assert ask(client, db, s3, f).status_code == 422  # can't be picked while leaving
     assert answer(client, f, mine(client, s1)["thesis"]["id"]) == 409  # nor accept, which would keep the account
     assert run_deletions_due(db) == 1
-    assert (mine(client, s1)["thesis"], mine(client, s1)["can_form_group"]) == (None, True)
+    # s1's only choice is gone: the group waits in the coordinator's queue (F8), not lost.
+    assert (mine(client, s1)["thesis"]["status"], mine(client, s1)["in_queue"]) == ("pending", True)
     t2 = mine(client, s2)["thesis"]
     assert (t2["status"], t2["co_supervisor"], mine(client, s2)["can_add_co_supervisor"]) == ("formed", None, True)
 

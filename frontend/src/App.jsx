@@ -10,6 +10,7 @@ import ProposalPage from "./pages/ProposalPage";
 import { DeletionRequestsPage, RegistrationRequestsPage, RestartRequestsPage } from "./pages/RequestsPage";
 import ThesesPage from "./pages/ThesesPage";
 import ThesisPage from "./pages/ThesisPage";
+import AllocationPage from "./pages/AllocationPage";
 import ExpenseBudgetPage from "./pages/ExpenseBudgetPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import MeetingsPage from "./pages/MeetingsPage";
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/theses" element={<ThesesPage />} />
         <Route path="/proposal" element={<ProposalPage />} />
         <Route path="/meetings" element={<MeetingsPage />} />
+        <Route path="/allocation" element={<AllocationPage />} />
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/expense-budget" element={<ExpenseBudgetPage />} />
         <Route path="/deadlines" element={<DeadlinePage />} />
