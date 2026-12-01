@@ -113,7 +113,7 @@ On start, the backend runs the database migrations (`alembic upgrade head`) and 
 |------|-------|
 | Web app | http://localhost:5174 |
 | API docs (Swagger) | http://localhost:5174/docs (proxied; the backend has no host port) |
-| Tests | `docker compose exec backend pytest` |
+| Tests | `docker compose exec backend pytest` (backend), `cd frontend && npm test` (frontend, Vitest) |
 | Database shell | `docker compose exec db psql -U thesisflow` |
 
 ### Dev logins
@@ -344,7 +344,8 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 ### Tests and CI
 
 - `backend/tests/` has pytest tests for auth, accounts, theses, milestones and proposals (about 60 tests). They run against a separate `thesisflow_test` database (made by `db/init.sql`). Each test runs in a transaction that is rolled back, uploads go to a temp folder, and rate-limit counters are reset.
-- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm run build` for the frontend on Node 22.
+- `frontend/src/pages/*.test.jsx` has Vitest tests (SRS §8: forms and page states) for Login, Proposal, Deadlines and Proposal review, with the API mocked. Run `npm test` in `frontend/`.
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: backend tests on Python 3.12 with a pgvector Postgres 16 service (it first fails if Alembic has more than one migration head, e.g. two branches each added the next-numbered migration), and `npm test` plus `npm run build` for the frontend on Node 22.
 
 ### Migrations
 

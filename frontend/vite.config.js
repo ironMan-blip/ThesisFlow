@@ -10,6 +10,8 @@ const backend = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // SRS §8: frontend tests (Vitest) for forms and page states. API calls are mocked in each test.
+  test: { environment: "jsdom" },
   server: {
     // No CSP here: the dev server needs inline scripts for React refresh.
     headers: { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" },
