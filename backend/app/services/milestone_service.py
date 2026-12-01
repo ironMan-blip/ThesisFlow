@@ -64,6 +64,8 @@ def timeline(db: Session, user: User, semester_id: int | None = None) -> Timelin
     now = datetime.now(timezone.utc)
     current = progress_service.current_semester_id(db)
     shown = (user.role == Role.coordinator and semester_id) or current
+    if shown != current and db.get(Semester, shown) is None:
+        raise HTTPException(404, "No semester with that id")
     templates = {m.phase: m for m in db.scalars(select(MilestoneTemplate).where(MilestoneTemplate.semester_id == shown))}
     # A student only has a submission for the phase they are in, held to their own group's deadline semester.
     mine = progress_service.standing(db, user, now) if user.role == Role.student and user.phase else None
