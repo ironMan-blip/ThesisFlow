@@ -88,11 +88,13 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
 
       {reviewer && latest && (
         <form onSubmit={send(`thread-${v.id}`, `/proposals/versions/${v.id}/threads`, "POST", "Comment added.")} className="space-y-2">
-          <div className="flex gap-2">
+          {/* Wraps like the decision row below, so the comment box keeps its width on a phone. */}
+          <div className="flex flex-wrap gap-2">
             <select name="section" aria-label="Section" className="select select-sm w-44 shrink-0" defaultValue="general">
               {Object.entries(SECTIONS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
-            <input name="body" required maxLength={maxChars} placeholder="Comment on this section" aria-label="Comment" className="input input-sm w-full" />
+            <input name="body" required maxLength={maxChars} placeholder="Comment on this section" aria-label="Comment"
+              className="input input-sm min-w-48 flex-1" />
             <button disabled={busy === `thread-${v.id}`} className="btn btn-sm">Comment</button>
           </div>
         </form>

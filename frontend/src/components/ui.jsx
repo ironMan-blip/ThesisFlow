@@ -118,7 +118,8 @@ export function GroupName({ thesis }) {
         {thesis.group_name ?? "Unnamed group"}
       </span>
       <span id={tip} role="tooltip"
-        className="invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] rounded-lg bg-white p-3 text-left text-sm font-normal text-zinc-700 opacity-0 shadow-lg ring-1 ring-zinc-200 transition-opacity group-hover/members:visible group-hover/members:opacity-100 group-focus-within/members:visible group-focus-within/members:opacity-100">
+        // hidden, not invisible: an invisible box still takes layout and made phone pages scroll sideways.
+        className="absolute left-0 top-full z-20 mt-1 hidden w-72 max-w-[80vw] rounded-lg bg-white p-3 text-left text-sm font-normal text-zinc-700 shadow-lg ring-1 ring-zinc-200 group-hover/members:block group-focus-within/members:block motion-safe:animate-in motion-safe:fade-in">
         {thesis.members.length ? (
           <span className="block space-y-2">
             {thesis.members.map((m) => (
