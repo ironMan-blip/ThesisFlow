@@ -2,16 +2,6 @@ import { api } from "../api/client";
 import { when } from "../format";
 
 // Proposal review (F13): the supervisor's decision on a version, and section comment threads with replies.
-const SECTIONS = {
-  general: "General",
-  abstract: "Abstract",
-  problem_statement: "Problem statement",
-  objectives: "Objectives",
-  methodology: "Methodology",
-  timeline: "Timeline",
-  references: "References",
-};
-
 const STATUS = {
   pending: ["Awaiting review", "badge-soft"],
   approved: ["Approved", "badge-soft badge-success"],
@@ -24,11 +14,11 @@ export function ReviewBadge({ status }) {
   return <span className={`badge badge-sm ${tone}`}>{label}</span>;
 }
 
-// open: the API's review_open. target: its review_version_id, the one version that takes a decision and new comments.
-// reviewer: faculty on this thesis; supervisor: may decide. reload: refetch the page data.
-export function Review({ v, open, target, reviewer = false, supervisor = false, maxChars, run, busy, reload }) {
-  const latest = open && v.id === target;
-  if (!v.threads.length && !v.review_note && !(reviewer && latest)) return null;
+// v: a version from GET /proposals/review, whose can_* flags say what the viewer may do. board: that response, for
+// the form choices and limits. reload: refetch the page data.
+export function Review({ v, board, run, busy, reload }) {
+  const { sections, decisions, max_feedback_chars: maxChars } = board;
+  if (!v.threads.length && !v.review_note && !v.can_comment) return null;
 
   // Sends the form, then clears it and reloads; a failed send keeps what was typed.
   const send = (key, url, method, notice) => (e) => {
@@ -62,10 +52,10 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
         <div key={t.id} className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-zinc-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="badge badge-sm badge-soft badge-primary">{SECTIONS[t.section]}</span>
+              <span className="badge badge-sm badge-soft badge-primary">{t.section_label}</span>
               {t.resolved && <span className="badge badge-sm badge-soft">Resolved</span>}
             </div>
-            {reviewer && open && !t.resolved && (
+            {t.can_resolve && (
               <button onClick={() => resolve(t)} disabled={busy === `resolve-${t.id}`} className="btn btn-ghost btn-xs">Resolve</button>
             )}
           </div>
@@ -77,7 +67,7 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
               </li>
             ))}
           </ul>
-          {open && !t.resolved && (
+          {t.can_reply && (
             <form onSubmit={send(`reply-${t.id}`, `/proposals/threads/${t.id}/comments`, "POST", "Reply sent.")} className="flex gap-2">
               <input name="body" required maxLength={maxChars} placeholder="Reply" aria-label="Reply" className="input input-sm w-full" />
               <button disabled={busy === `reply-${t.id}`} className="btn btn-sm">Reply</button>
@@ -86,12 +76,12 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
         </div>
       ))}
 
-      {reviewer && latest && (
+      {v.can_comment && (
         <form onSubmit={send(`thread-${v.id}`, `/proposals/versions/${v.id}/threads`, "POST", "Comment added.")} className="space-y-2">
           {/* Wraps like the decision row below, so the comment box keeps its width on a phone. */}
           <div className="flex flex-wrap gap-2">
-            <select name="section" aria-label="Section" className="select select-sm w-44 shrink-0" defaultValue="general">
-              {Object.entries(SECTIONS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            <select name="section" aria-label="Section" className="select select-sm w-44 shrink-0">
+              {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
             <input name="body" required maxLength={maxChars} placeholder="Comment on this section" aria-label="Comment"
               className="input input-sm min-w-48 flex-1" />
@@ -100,12 +90,10 @@ export function Review({ v, open, target, reviewer = false, supervisor = false, 
         </form>
       )}
 
-      {supervisor && latest && v.review_status === "pending" && (
+      {v.can_decide && (
         <form onSubmit={send(`review-${v.id}`, `/proposals/versions/${v.id}/review`, "PUT", "Decision saved.")} className="flex flex-wrap gap-2 border-t border-zinc-200 pt-3">
-          <select name="status" aria-label="Decision" className="select select-sm w-44 shrink-0" defaultValue="approved">
-            <option value="approved">Approve</option>
-            <option value="changes_requested">Ask for changes</option>
-            <option value="rejected">Reject</option>
+          <select name="status" aria-label="Decision" className="select select-sm w-44 shrink-0">
+            {decisions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           <input name="note" maxLength={maxChars} placeholder="Note (needed to ask for changes or reject)" aria-label="Decision note"
             className="input input-sm min-w-48 flex-1" />

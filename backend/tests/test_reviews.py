@@ -10,6 +10,15 @@ def _latest(client, h):
     return client.get("/api/proposals/mine", headers=h).json()["versions"][0]
 
 
+def _board(client, h):
+    """The review page's latest version as the viewer h sees it."""
+    return client.get("/api/proposals/review", headers=h).json()["theses"][0]["versions"][0]
+
+
+def _flags(v):
+    return v["can_comment"], v["can_decide"], [(t["can_reply"], t["can_resolve"]) for t in v["threads"]]
+
+
 def test_supervisor_comments_student_replies_and_decides(client, db):
     h, sup = supervised_student(client, db, "s@x.com")
     upload(client, h)
@@ -104,10 +113,8 @@ def test_frozen_group_review_is_closed(client, db):
     tid = _latest(client, h)["threads"][0]["id"]
     _thesis(client, db, h).frozen_at = datetime.now(timezone.utc)
     db.flush()
-    mine = client.get("/api/proposals/mine", headers=h).json()
-    assert (mine["review_open"], mine["review_version_id"]) == (False, None)
-    row = client.get("/api/theses", headers=sup).json()[0]
-    assert (row["review_open"], row["review_version_id"]) == (False, None)
+    assert _flags(_board(client, h)) == (False, False, [(False, False)])
+    assert _flags(_board(client, sup)) == (False, False, [(False, False)])
     assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
     assert client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "more"}).status_code == 409
     assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "reply"}).status_code == 409
@@ -122,16 +129,14 @@ def test_earlier_phase_version_takes_no_decision(client, db):
     h, sup = supervised_student(client, db, "moved@x.com")
     upload(client, h)
     v = _latest(client, h)
-    assert client.get("/api/proposals/mine", headers=h).json()["review_version_id"] == v["id"]
     client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "hi"})
     tid = _latest(client, h)["threads"][0]["id"]
     thesis = _thesis(client, db, h)
     thesis.phase, thesis.phase_started_at = Phase.P2, datetime.now(timezone.utc)  # what the rollover does
     db.flush()
-    mine = client.get("/api/proposals/mine", headers=h).json()
-    assert (mine["review_open"], mine["review_version_id"]) == (True, None)
-    row = client.get("/api/theses", headers=sup).json()[0]
-    assert (row["review_open"], row["review_version_id"]) == (True, None)
+    # Open comments still take replies, but the old phase's version takes no new comment or decision.
+    assert _flags(_board(client, h)) == (False, False, [(True, False)])
+    assert _flags(_board(client, sup)) == (False, False, [(True, True)])
     url = f"/api/proposals/versions/{v['id']}"
     assert client.put(f"{url}/review", headers=sup, json={"status": "rejected", "note": "too late"}).status_code == 409
     assert client.post(f"{url}/threads", headers=sup, json={"section": "general", "body": "more"}).status_code == 409
@@ -161,3 +166,33 @@ def test_decision_and_resolve_made_meanwhile_are_seen(client, db, monkeypatch):
     monkeypatch.setattr(review_service, "_open_thesis", meanwhile)
     assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
     assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "late"}).status_code == 409
+
+
+def test_review_board_flags_what_each_viewer_may_do(client, db):
+    h, sup = supervised_student(client, db, "board@x.com")
+    assert client.get("/api/proposals/review", headers=h).json()["theses"] == []  # nothing uploaded yet
+    upload(client, h)
+    v = _latest(client, h)
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "methodology", "body": "hi"})
+
+    page = client.get("/api/proposals/review", headers=sup).json()
+    assert page["reviewer"] is True
+    assert [c["value"] for c in page["decisions"]] == ["approved", "changes_requested", "rejected"]
+    assert page["theses"][0]["versions"][0]["threads"][0]["section_label"] == "Methodology"
+    assert _flags(_board(client, sup)) == (True, True, [(True, True)])
+    assert client.get("/api/proposals/review", headers=h).json()["reviewer"] is False
+    assert _flags(_board(client, h)) == (False, False, [(True, False)])
+
+    # The co-supervisor comments and resolves but doesn't decide.
+    from tests.helpers import me
+
+    co = auth(client, db, "co@x.com", Role.faculty)
+    thesis = _thesis(client, db, h)
+    thesis.co_supervisor_id = me(client, co)["id"]
+    thesis.co_supervisor_accepted = thesis.co_supervisor_approved = True
+    db.flush()
+    assert _flags(_board(client, co)) == (True, False, [(True, True)])
+
+    # Once decided, the version takes comments but no second decision.
+    client.put(f"/api/proposals/versions/{v['id']}/review", headers=sup, json={"status": "approved"})
+    assert _flags(_board(client, sup)) == (True, False, [(True, True)])

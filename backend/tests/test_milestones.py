@@ -139,6 +139,7 @@ def test_student_late_days_and_penalty(client, db):
     put(client, coord, "P3", now + timedelta(days=2))
     timeline = client.get("/api/milestones", headers=coord).json()
     assert timeline["next_deadline"]["phase"] == "P1"  # P1 grace ends in ~1 day, before P3 and P2
+    assert timeline["next_deadline_left"] == {"count": 1, "unit": "day"}  # by the server clock, whole days
     assert timeline["current_semester_id"] == timeline["semesters"][0]["id"]
 
     assert upload(client, s).status_code == 201  # late upload in grace is accepted

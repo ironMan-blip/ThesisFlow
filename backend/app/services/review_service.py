@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
+from app.schemas.thesis import ReviewBoardOut, ThesisDetailOut
 from app.services import progress_service, thesis_service
 
 
@@ -41,6 +42,31 @@ def review_state(db: Session, thesis: Thesis, s: progress_service.Standing | Non
         return False, None
     latest = thesis.versions[0] if thesis.versions else None
     return True, latest.id if latest is not None and _in_current_phase(thesis, latest) else None
+
+
+def mark(db: Session, user: User, thesis: Thesis, row: ThesisDetailOut, s: progress_service.Standing | None = None) -> None:
+    """Flags on row's versions and threads what the user may do, by the same rules the write calls below enforce."""
+    open_, target = review_state(db, thesis, s)
+    reviewer = user.role == Role.faculty  # callers pass only theses the user reviews or belongs to
+    for v in row.versions:
+        takes_review = open_ and v.id == target
+        v.can_comment = reviewer and takes_review
+        v.can_decide = takes_review and thesis.supervisor_id == user.id and v.review_status == ReviewStatus.pending
+        for t in v.threads:
+            t.can_reply = open_ and not t.resolved
+            t.can_resolve = reviewer and t.can_reply
+
+
+def board(db: Session, user: User) -> ReviewBoardOut:
+    """Faculty: theses they supervise or co-supervise; a student: their own thesis. Only those with a version."""
+    if user.role == Role.faculty:
+        rows = thesis_service.list_theses(db, user)  # already marked
+    elif user.thesis is not None:
+        rows = [ThesisDetailOut.model_validate(user.thesis)]
+        mark(db, user, user.thesis, rows[0])
+    else:
+        rows = []
+    return ReviewBoardOut(reviewer=user.role == Role.faculty, theses=[r for r in rows if r.versions])
 
 
 def _require_latest(db: Session, thesis: Thesis, version: ProposalVersion) -> None:

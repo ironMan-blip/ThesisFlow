@@ -16,7 +16,7 @@ from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
 from app.models.user import User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
-from app.services import progress_service, review_service, semester_service, thesis_service
+from app.services import progress_service, semester_service, thesis_service
 
 CHUNK = 1024 * 1024
 # Content a PDF viewer could run or hand to the OS: scripts, launch actions, attached files, XFA forms.
@@ -83,7 +83,6 @@ def get_mine(db: Session, user: User) -> ProposalOut:
     thesis = user.thesis
     latest = thesis.title_changes[0] if thesis and thesis.title_changes else None
     title_block = _title_change_block(db, thesis) if thesis else None
-    review_open, review_version_id = review_service.review_state(db, thesis) if thesis else (False, None)
     return ProposalOut(
         versions=thesis.versions if thesis else [],
         thesis_code=thesis and thesis.code,
@@ -95,8 +94,6 @@ def get_mine(db: Session, user: User) -> ProposalOut:
         title_change=latest and TitleChangeOut.model_validate(latest),
         can_request_title_change=thesis is not None and title_block is None,
         title_change_block=title_block,
-        review_open=review_open,
-        review_version_id=review_version_id,
     )
 
 
