@@ -6,6 +6,7 @@ import DeadlinePage from "./pages/DeadlinePage";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import NoveltyAlertsPage from "./pages/NoveltyAlertsPage";
 import ProposalPage from "./pages/ProposalPage";
 import ReviewPage from "./pages/ReviewPage";
 import { DeletionRequestsPage, RegistrationRequestsPage, RestartRequestsPage } from "./pages/RequestsPage";
