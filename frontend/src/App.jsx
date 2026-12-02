@@ -30,6 +30,7 @@ export default function App() {
         <Route path="/proposal" element={<ProposalPage />} />
         <Route path="/meetings" element={<MeetingsPage />} />
         <Route path="/allocation" element={<AllocationPage />} />
+        <Route path="/novelty" element={<NoveltyAlertsPage />} />
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/expense-budget" element={<ExpenseBudgetPage />} />
         <Route path="/deadlines" element={<DeadlinePage />} />

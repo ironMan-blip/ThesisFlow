@@ -139,6 +139,7 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | `ADMIN_PASSWORD` | required | Coordinator password. Set again on every backend start. |
 | `SEED_PASSWORD` | none | Password for the seed accounts. Only `app.seed` needs it. |
 | `MAX_UPLOAD_MB` | `20` | Largest proposal PDF allowed. |
+| `OPENALEX_MAILTO` | none | Optional. A contact email sent to OpenAlex so the weekly novelty check gets its faster "polite pool". Leave it out of shared demos: it names a person. |
 | `JWT_EXPIRE_MINUTES` | `1440` | How long a login lasts (24 hours). |
 
 ## Features
@@ -254,6 +255,15 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every error is JSON `{"detail": "<one readable sentence>"}`. Validation errors (`422`) are turned into one sentence like `password: String should have at least 8 characters`, so the UI shows them as-is.
 - Common codes: `401` bad or expired token, `403` wrong role or unapproved, `404` not found, `409` a rule blocks the action (the detail says which), `413` too large, `422` bad input, `429` rate limited.
 
+### 12. Novelty alerts (F9)
+
+- Every **7 days** a background job (it checks once a minute whether one is due) looks for papers published since the last check and compares them with the topic of every **watched group**: one with an accepted thesis (formed or active) and a proposal. The topic is the thesis title and abstract. Papers published before the proposal was first uploaded are never alerted: that is prior art, the originality check's (F3) job.
+- Papers come from `paper_sources`: **OpenAlex** first, **arXiv** as the backup. Only a few keywords of the topic are sent, never the abstract. If both are down, that group is skipped, the check is recorded as partial or failed, and the next one searches the same window again (each check also looks 14 days back, since a service can list a paper days late). Nothing else in the app depends on these services.
+- `topic_matching` scores each paper from 0 to 100 (TF-IDF similarity over words); at **30** or more it becomes an alert, at most five per group per check, closest first. A paper is never alerted twice for the same group. The percentage is a prompt to read the paper, not a verdict.
+- The group's students, its supervisor and a joined co-supervisor see the alerts on **Novelty alerts**, each with its similarity, source, authors and a link. Students and supervisors **mark them read separately** (the supervisor and co-supervisor share one side), and each gets a nav badge of unread alerts. Everyone else gets 404.
+- The coordinator sees only the **checks** (when, how many groups, papers and alerts, what could not be checked) and can queue one with **Run a check now**; they never see a topic or a paper.
+- **F3 plug-in points:** `paper_sources.search_papers(query, since)` is the shared way to fetch published papers; `topic_matching.score_papers` is the one function that decides how close a paper is, so F3's semantic (embedding) search can replace its body without touching F9; `novelty_service.topic_of(thesis)` gives a group's topic text. Alerts store the paper's details themselves and reference nothing of F3's.
+
 ### 11. Supervisor requests, limits and the queue (F8)
 
 - On **Thesis group**, a member of a ready group names up to **three supervisors in order**. The first is asked (it appears in their inbox with "you are their first choice" and a reply-by date). They accept, which forms the group, or decline.
@@ -300,6 +310,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `faculty_profiles` | A faculty member's own limit on supervised groups (`max_groups`; empty = the default applies). Research interests for supervisor suggestions (F10) go here. |
 | `supervision_settings` | The coordinator's default limit on groups per supervisor. At most one row; no row means no limit. |
 | `allocation_events` | The allocation log: each step of a supervisor request, with the group name copied so it survives a cancel. |
+| `novelty_runs` | One check for new papers: weekly or asked for by the coordinator (`status`: `queued`, `running`, `ok`, `partial`, `failed`), the window searched (`since`), and how many groups, papers and alerts it covered. The last `ok` run says where the next window starts. |
+| `novelty_alerts` | A new paper close to a thesis group's topic (`thesis_id`, the paper's source, ID, title, authors, date, link and summary copied in, `similarity` 0 to 100). One per paper per thesis; read separately by students and supervisors. |
 
 Thesis status: `pending` (waiting for the supervisor) → `formed` (accepted, not registered for P1: no thesis ID, no uploads) → `active` (registered for P1, has a thesis ID) → `completed` after P3, or `dropped` (archived after a restart or account deletion). All foreign keys to `users` are `SET NULL`, so deleting a user never deletes a thesis or a version.
 
@@ -407,6 +419,9 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/theses/requests/{id}/accept`, `/decline` | faculty |
 | GET | `/api/theses` (with versions) | faculty: theses they supervise or co-supervise |
 | PUT | `/api/theses/{id}/defer` | the thesis's supervisor |
+| GET | `/api/novelty/mine`, `/api/novelty/thesis/{id}` (alerts, unread count, when it was last checked) | student (own); the thesis's supervisor and joined co-supervisor |
+| POST | `/api/novelty/mine/read`, `/api/novelty/thesis/{id}/read` (mark all read for the caller's side) | student (own); the thesis's supervisor and joined co-supervisor |
+| GET / POST | `/api/novelty/runs` (the last checks; queue a check now, one at a time) | coordinator |
 | GET | `/api/proposals/mine` | student |
 | POST | `/api/proposals/mine/versions` | student |
 | POST | `/api/proposals/mine/title-change` (`{title, abstract}`) | student (own thesis) |
