@@ -6,6 +6,7 @@ import DeadlinePage from "./pages/DeadlinePage";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import NoveltyAlertsPage from "./pages/NoveltyAlertsPage";
 import ProposalPage from "./pages/ProposalPage";
 import ReviewPage from "./pages/ReviewPage";
 import { DeletionRequestsPage, RegistrationRequestsPage, RestartRequestsPage } from "./pages/RequestsPage";
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/review" element={<ReviewPage />} />
         <Route path="/meetings" element={<MeetingsPage />} />
         <Route path="/allocation" element={<AllocationPage />} />
+        <Route path="/novelty" element={<NoveltyAlertsPage />} />
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/expense-budget" element={<ExpenseBudgetPage />} />
         <Route path="/deadlines" element={<DeadlinePage />} />

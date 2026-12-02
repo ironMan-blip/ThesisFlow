@@ -19,10 +19,10 @@ class Role(str, enum.Enum):
 # Pages each role can open; the frontend shows exactly these in nav and dashboard.
 # The coordinator has no "account" tool: that account can never be deleted.
 ROLE_TOOLS = {
-    Role.student: ["thesis", "teammates", "proposal", "review", "deadlines", "meetings", "expenses", "account"],
-    Role.faculty: ["theses", "review", "deadlines", "meetings", "expenses", "account"],
+    Role.student: ["thesis", "teammates", "proposal", "review", "deadlines", "meetings", "expenses", "novelty", "account"],
+    Role.faculty: ["theses", "review", "deadlines", "meetings", "expenses", "novelty", "account"],
     # Semesters (deadlines and the rollover) and accounts only: the coordinator never sees individual theses.
-    Role.coordinator: ["deadlines", "accounts", "registration_requests", "deletion_requests", "restart_requests", "allocation", "expense_budget"],
+    Role.coordinator: ["deadlines", "accounts", "registration_requests", "deletion_requests", "restart_requests", "allocation", "expense_budget", "novelty"],
 }
 
 # The coordinator has this long to decide a sign-up or an account deletion request.

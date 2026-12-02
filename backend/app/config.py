@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24
     upload_dir: str = "uploads"
     max_upload_mb: int = 20
+    # Optional. OpenAlex answers faster and more reliably when it can see a contact address (its "polite pool").
+    # Not a secret, but it names a person: leave it unset in shared demos.
+    openalex_mailto: str | None = None
 
     @field_validator("admin_id_number")
     @classmethod
