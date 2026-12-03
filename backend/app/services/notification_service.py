@@ -95,7 +95,8 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
             if now >= s.due_at - lead:
                 phase = thesis.phase.value
                 notify(
-                    db, thesis.members, f"{phase} is due in {label}",
+                    # "within": a deadline set 2 days ahead gets the 3-day reminder at once.
+                    db, thesis.members, f"{phase} is due within {label}",
                     f"Your group hasn't submitted {phase} yet. It is due {dhaka(s.due_at)}.", "/proposal",
                     dedupe_key=f"due:{thesis.id}:{phase}:{s.due_at.isoformat()}:{label}",
                 )
@@ -122,6 +123,14 @@ def _deliver(user: User, subject: str, text: str) -> None:
     res.raise_for_status()
 
 
+def _brevo_down(exc: Exception) -> bool:
+    # Network failure, rate limit, server error or a bad API key: every email would fail the same way.
+    if isinstance(exc, httpx.TransportError):
+        return True
+    code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    return code is not None and (code in (401, 403, 429) or code >= 500)
+
+
 def send_emails(db: Session) -> None:
     """Send waiting emails, each under its own row lock and committed right after, so two runs never send one twice.
     A failure is tried again next round, up to MAX_EMAIL_ATTEMPTS times."""
@@ -139,6 +148,11 @@ def send_emails(db: Session) -> None:
                 _deliver(n.user, n.title, f"{n.body}\n\nOpen ThesisFlow to see it.")
                 row.sent_at = _now()
             except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
+                if _brevo_down(exc):
+                    # Not this email's fault: without this, a 5-minute outage would use up every waiting email's tries.
+                    db.rollback()
+                    log.warning("Brevo unavailable, emails wait for the next round: %s", exc)
+                    return
                 row.attempts += 1
                 row.last_error = str(exc)[:500]
                 log.warning("Email %s failed (attempt %s): %s", row.id, row.attempts, exc)

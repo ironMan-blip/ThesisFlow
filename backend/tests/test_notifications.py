@@ -71,9 +71,9 @@ def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
     assert _titles(client, h) == []
     notification_service.send_reminders(db, now=due - timedelta(days=2))
     notification_service.send_reminders(db, now=due - timedelta(days=2))
-    assert _titles(client, h) == ["P1 is due in 3 days"]
+    assert _titles(client, h) == ["P1 is due within 3 days"]
     notification_service.send_reminders(db, now=due - timedelta(hours=5))
-    assert _titles(client, h) == ["P1 is due in 1 day", "P1 is due in 3 days"]
+    assert _titles(client, h) == ["P1 is due within 1 day", "P1 is due within 3 days"]
     # Students only, and only groups that haven't submitted.
     assert _titles(client, sup) == []
     upload(client, h)
@@ -119,6 +119,17 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     monkeypatch.setattr(notification_service.httpx, "post", fail)
     notification_service.send_emails(db)
     assert {(r.sent_at, r.attempts, r.last_error) for r in rows} == {(None, 1, "Brevo down")}
+
+    # Brevo unreachable: the round stops after one try and no email loses an attempt to the outage.
+    calls = []
+
+    def down(*a, **kw):
+        calls.append(1)
+        raise notification_service.httpx.ConnectError("no route")
+
+    monkeypatch.setattr(notification_service.httpx, "post", down)
+    notification_service.send_emails(db)
+    assert len(calls) == 1 and {r.attempts for r in rows} == {1}
 
     monkeypatch.setattr(notification_service.httpx, "post", lambda url, **kw: sent.append(kw["json"]) or Ok())
     notification_service.send_emails(db)

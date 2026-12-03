@@ -256,6 +256,8 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert client.post("/api/auth/me/deletion-request", headers=student).status_code == 422  # no reason
     r = client.post("/api/auth/me/deletion-request", headers=student, json={"reason": "  bye  "})
     assert r.status_code == 422 and r.json()["detail"].startswith("reason:")  # one word isn't a reason
+    for hidden in ("​" * 25, "Leaving the course\x01\x01\x01"):  # invisible padding isn't a reason either
+        assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": hidden}).status_code == 422
     r = client.post("/api/auth/me/deletion-request", headers=student, json=REASON)
     me = r.json()
     assert r.status_code == 200 and me["deletion_pending"] is True and me["deletion_by_coordinator"] is False

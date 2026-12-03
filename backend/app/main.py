@@ -70,10 +70,13 @@ NOTIFICATION_CHECK_SECONDS = 60
 
 
 def _send_notifications() -> None:
-    with SessionLocal() as db:
-        notification_service.send_reminders(db)
-    with SessionLocal() as db:
-        notification_service.send_emails(db)
+    # Each on its own, so a failing reminder run never holds back the emails of every other alert.
+    for job in (notification_service.send_reminders, notification_service.send_emails):
+        try:
+            with SessionLocal() as db:
+                job(db)
+        except Exception:
+            log.exception("%s failed; trying again next round", job.__name__)
 
 
 async def _notification_loop() -> None:

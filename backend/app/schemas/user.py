@@ -39,6 +39,14 @@ class SignupOptionsOut(BaseModel):
 class DeletionReasonIn(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=MIN_REASON_CHARS, max_length=MAX_REASON_CHARS)]
 
+    @field_validator("reason")
+    @classmethod
+    def visible_reason(cls, v: str) -> str:
+        # Same rule as names and comments: 20 zero-width or control characters must not count as a reason.
+        if not any(c.isalnum() for c in v) or not all(c.isprintable() or c in "‌‍\n\t" for c in v):
+            raise ValueError("Reason must contain letters and no hidden or control characters")
+        return v
+
 
 class UserCreate(BaseModel):
     # Run validators on defaults too, so faculty cannot skip initials by leaving them out.
