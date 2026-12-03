@@ -70,6 +70,9 @@ class UserCreate(BaseModel):
             return v  # role itself failed validation and is reported on its own
         if not v.lower().endswith("@" + domain):
             raise ValueError(f"{info.data['role'].value.capitalize()} email must end with @{domain}")
+        if not v.isascii():
+            # University addresses are ASCII; a non-ASCII one can't be put in an email header, so it would never get mail.
+            raise ValueError("Email must use only English letters, digits and symbols")
         return v
 
     @field_validator("full_name")

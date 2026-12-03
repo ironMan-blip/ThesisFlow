@@ -60,7 +60,8 @@ def test_duplicate_email_rejected(client, db):
 def test_register_needs_bracu_email_for_role(client):
     # Students sign up with @g.bracu.ac.bd, faculty with @bracu.ac.bd; neither domain works for the other role.
     for email, role in [("a@gmail.com", "student"), ("a@bracu.ac.bd", "student"),
-                        ("a@gmail.com", "faculty"), ("a@g.bracu.ac.bd", "faculty"), ("a@xbracu.ac.bd", "faculty")]:
+                        ("a@gmail.com", "faculty"), ("a@g.bracu.ac.bd", "faculty"), ("a@xbracu.ac.bd", "faculty"),
+                        ("rafí@g.bracu.ac.bd", "student")]:
         r = register(client, email=email, role=role)
         assert r.status_code == 422 and r.json()["detail"].startswith("email:"), (email, role)
     assert register(client, email="A@G.BRACU.AC.BD").status_code == 201
