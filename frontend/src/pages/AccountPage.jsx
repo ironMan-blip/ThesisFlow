@@ -99,7 +99,7 @@ export default function AccountPage() {
             <p className="whitespace-pre-line text-amber-800">Reason: {me.deletion_reason}</p>
           </div>
         ) : (
-          <button onClick={() => { setError(null); setAsking(true); }} className="btn text-red-700 hover:bg-red-50 hover:text-red-800">
+          <button onClick={() => { setError(null); setAsking(true); }} className="btn self-start text-red-700 hover:bg-red-50 hover:text-red-800">
             Request account deletion
           </button>
         )}

@@ -200,7 +200,7 @@ export default function ThesisPage() {
                 )}
               </div>
               {state.can_cancel && (
-                <button onClick={cancel} disabled={busy === "cancel"} className="btn">
+                <button onClick={cancel} disabled={busy === "cancel"} className="btn self-start">
                   {busy === "cancel" ? "Cancelling…" : "Cancel request"}
                 </button>
               )}

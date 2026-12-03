@@ -8,15 +8,15 @@ import { useAction } from "../useAction";
 
 const day = (d) => (d ? new Date(`${d}T00:00:00+06:00`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "Asia/Dhaka" }) : "date unknown");
 const LEVEL = {
-  "very close": { badge: "bg-red-50 text-red-800 ring-red-600/20", bar: "bg-red-600" },
-  close: { badge: "bg-amber-50 text-amber-800 ring-amber-600/20", bar: "bg-amber-500" },
+  "very close": { badge: "badge-soft badge-error", bar: "bg-red-600" },
+  close: { badge: "badge-soft badge-warning", bar: "bg-amber-500" },
 };
 const RUN_STATUS = {
-  queued: ["Queued", "bg-zinc-50 text-zinc-600 ring-zinc-200"],
-  running: ["Running", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  ok: ["Done", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  partial: ["Partly done", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  failed: ["Failed", "bg-red-50 text-red-800 ring-red-600/20"],
+  queued: ["Queued", "badge-soft"],
+  running: ["Running", "badge-soft badge-info"],
+  ok: ["Done", "badge-soft badge-primary"],
+  partial: ["Partly done", "badge-soft badge-warning"],
+  failed: ["Failed", "badge-soft badge-error"],
 };
 
 function AlertCard({ a }) {
@@ -26,7 +26,7 @@ function AlertCard({ a }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="flex flex-wrap items-center gap-2 font-medium">
-            {a.unread && <span className="badge bg-teal-50 text-teal-800 ring-teal-600/20">New</span>}
+            {a.unread && <span className="badge badge-sm badge-soft badge-primary">New</span>}
             {a.url ? (
               <a href={a.url} target="_blank" rel="noopener noreferrer" className="break-words text-teal-700 hover:underline">{a.title}</a>
             ) : (
@@ -39,7 +39,7 @@ function AlertCard({ a }) {
         </div>
         <div className="w-36 shrink-0 space-y-1">
           <p className="flex items-center justify-between gap-2">
-            <span className={`badge ${level.badge}`}>{a.level}</span>
+            <span className={`badge badge-sm capitalize ${level.badge}`}>{a.level}</span>
             <span className="font-semibold tabular-nums">{a.similarity}%</span>
           </p>
           <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-label="Similarity to your topic" aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.similarity}>
@@ -56,7 +56,7 @@ function AlertCard({ a }) {
 // The coordinator sees the checks (when, how many groups, how many alerts), never a topic or a paper.
 function Runs({ runs, busy, onRun }) {
   return (
-    <section className="card overflow-hidden">
+    <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
         <div>
           <h2 className="font-semibold">Weekly checks</h2>
@@ -64,7 +64,7 @@ function Runs({ runs, busy, onRun }) {
             Every {runs.interval_days} days{runs.next_check_after && <> · next one after <span className="tabular-nums">{when(runs.next_check_after)}</span></>}. A paper at {runs.threshold}% similarity or more raises an alert.
           </p>
         </div>
-        <button onClick={onRun} disabled={busy || runs.active} className="btn-primary">
+        <button onClick={onRun} disabled={busy || runs.active} className="btn btn-primary btn-sm">
           {runs.active ? "A check is queued or running" : busy ? "Queuing…" : "Run a check now"}
         </button>
       </div>
@@ -77,7 +77,7 @@ function Runs({ runs, busy, onRun }) {
             return (
               <li key={r.id} className="space-y-1 px-6 py-4 text-sm">
                 <p className="flex flex-wrap items-center gap-2">
-                  <span className={`badge ${tone}`}>{label}</span>
+                  <span className={`badge badge-sm ${tone}`}>{label}</span>
                   <span className="font-medium">{r.trigger === "weekly" ? "Weekly check" : "Asked for by the coordinator"}</span>
                   <span className="tabular-nums text-zinc-500">{when(r.finished_at ?? r.started_at ?? r.created_at)}</span>
                 </p>
@@ -177,10 +177,10 @@ export default function NoveltyAlertsPage() {
       />
 
       {!isStudent && !isCoordinator && theses?.length > 0 && (
-        <div className="max-w-md space-y-2">
-          <label className="label block">
+        <div className="max-w-md space-y-1">
+          <label className="fieldset">
             Thesis
-            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="input">
+            <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
               {theses.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.code ?? "No thesis ID yet"} · {t.group_name ?? "Unnamed group"}{t.status !== "active" ? ` (${t.status === "dropped" ? "archived" : t.status})` : ""}
@@ -197,11 +197,11 @@ export default function NoveltyAlertsPage() {
       {isCoordinator ? (
         runs ? <Runs runs={runs} busy={busy === "run"} onRun={queueRun} /> : <Skeleton rows={2} row="h-20 rounded-xl" className="space-y-4" />
       ) : noTheses ? (
-        <section className="card"><EmptyState icon={TOOLS.novelty.icon} title="No theses yet">Thesis groups appear here once a supervisor has accepted them.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.novelty.icon} title="No theses yet">Thesis groups appear here once a supervisor has accepted them.</EmptyState></section>
       ) : data && !data.thesis ? (
-        <section className="card"><EmptyState icon={TOOLS.novelty.icon} title="Nothing to watch yet">{data.block}.</EmptyState></section>
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.novelty.icon} title="Nothing to watch yet">{data.block}.</EmptyState></section>
       ) : (
-        <section className="card overflow-hidden">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
             <div>
               <h2 className="font-semibold">Alerts {data && data.alerts.length > 0 && <span className="text-sm font-normal tabular-nums text-zinc-500">· {data.alerts.length}{data.unread > 0 && `, ${data.unread} new`}</span>}</h2>
@@ -212,7 +212,7 @@ export default function NoveltyAlertsPage() {
                 </p>
               )}
             </div>
-            {data?.unread > 0 && <button onClick={markRead} disabled={busy === "read"} className="btn-secondary px-3 py-1.5">Mark all as read</button>}
+            {data?.unread > 0 && <button onClick={markRead} disabled={busy === "read"} className="btn btn-sm">Mark all as read</button>}
           </div>
           {data?.block && <p className="border-b border-zinc-100 bg-zinc-50 px-6 py-3 text-sm text-zinc-700">{data.block}.</p>}
           {!data ? (

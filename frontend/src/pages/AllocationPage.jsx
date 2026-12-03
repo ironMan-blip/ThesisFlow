@@ -23,7 +23,8 @@ function LimitForm({ id, current, placeholder, onSave, onClear, busy }) {
       <input key={current ?? "none"} name="limit" type="number" required min={1} max={50} step={1} defaultValue={current ?? ""}
         placeholder={placeholder} aria-label={`Limit for ${id}`} className="input input-sm w-24" />
       <button disabled={busy} className="btn btn-sm">Set</button>
-      {onClear && <button type="button" onClick={onClear} disabled={busy} className="btn btn-ghost btn-sm">Use default</button>}
+      {/* null keeps an empty slot (visibility hidden, so not focusable) so every row's input lines up. */}
+      {onClear !== undefined && <button type="button" onClick={onClear ?? undefined} disabled={busy} className={`btn btn-ghost btn-sm ${onClear ? "" : "invisible"}`}>Use default</button>}
     </form>
   );
 }
@@ -101,7 +102,7 @@ export default function AllocationPage() {
                     </div>
                     <LimitForm id={personName(s)} current={s.has_override ? s.limit : null} placeholder={s.limit ?? "No limit"} busy={busy === `limit-${s.id}`}
                       onSave={(limit) => act(`limit-${s.id}`, `/supervision/faculty/${s.id}/limit`, { method: "PUT", body: { limit } }, `${personName(s)}'s limit set to ${limit}.`)}
-                      onClear={s.has_override ? () => act(`limit-${s.id}`, `/supervision/faculty/${s.id}/limit`, { method: "DELETE" }, `${personName(s)} uses the default limit again.`) : undefined} />
+                      onClear={s.has_override ? () => act(`limit-${s.id}`, `/supervision/faculty/${s.id}/limit`, { method: "DELETE" }, `${personName(s)} uses the default limit again.`) : null} />
                   </li>
                 ))}
               </ul>
