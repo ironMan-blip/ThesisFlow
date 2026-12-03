@@ -92,6 +92,20 @@ class MilestoneOut(BaseModel):
     penalty_percent: int | None = None
     submission_status: Literal["not_submitted", "on_time", "late"] | None = None
 
+    # The dashboard's wording of the countdown: "P1 is due ..." / "P1 grace time ends ...".
+    @computed_field
+    @property
+    def countdown_event(self) -> str | None:
+        return {"open": "is due", "grace": "grace time ends"}.get(self.status)
+
+    # What the student's submission costs, as the Deadlines page words it; None with no late count or upload.
+    @computed_field
+    @property
+    def submission_label(self) -> str | None:
+        if self.submission_status == "late":
+            return f"{self.late_days} late {'day' if self.late_days == 1 else 'days'} · −{self.penalty_percent}%"
+        return "On time" if self.submission_status == "on_time" else None
+
 
 class SemesterTagOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

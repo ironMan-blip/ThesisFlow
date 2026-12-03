@@ -48,7 +48,7 @@ function UpNext({ user, counts }) {
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-700 text-white"><Icon>{TOOLS.deadlines.icon}</Icon></span>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-zinc-500">{next.mine ? "Your next deadline" : "Next deadline"}</p>
-        <p className="font-semibold">{next.phase} {next.status === "grace" ? "grace time ends" : "is due"} {when(next.countdown_to)}</p>
+        <p className="font-semibold">{next.phase} {next.countdown_event} {when(next.countdown_to)}</p>
       </div>
       <p className="text-right">
         <span className="block text-2xl font-semibold tabular-nums leading-none">{left.count}</span>

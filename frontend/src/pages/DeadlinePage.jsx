@@ -191,12 +191,9 @@ export default function DeadlinePage() {
                 {m.submission_status && (
                   <p className="mt-4 rounded-lg bg-zinc-50 px-3 py-2 text-sm ring-1 ring-zinc-200/70 ring-inset">
                     {m.submitted_at ? <>Submitted {when(m.submitted_at)}</> : "Not submitted yet"}
-                    {m.submission_status === "late" && (
-                      <span className="font-medium text-red-700">
-                        {" "}· {m.late_days} late {m.late_days === 1 ? "day" : "days"} · −{m.penalty_percent}%
-                      </span>
+                    {m.submission_label && (
+                      <span className={`font-medium ${m.submission_status === "late" ? "text-red-700" : "text-teal-800"}`}> · {m.submission_label}</span>
                     )}
-                    {m.submission_status === "on_time" && <span className="font-medium text-teal-800"> · On time</span>}
                   </p>
                 )}
 

@@ -132,6 +132,8 @@ def test_student_late_days_and_penalty(client, db):
     assert rows["P1"]["status"] == "grace" and rows["P1"]["submitted_at"] is None
     assert (rows["P1"]["late_days"], rows["P1"]["penalty_percent"]) == (3, 45)  # still counting
     assert (rows["P1"]["countdown_to"], rows["P1"]["submission_status"]) == (rows["P1"]["closes_at"], "late")
+    assert (rows["P1"]["submission_label"], rows["P1"]["countdown_event"]) == ("3 late days · −45%", "grace time ends")
+    assert (rows["P2"]["submission_label"], rows["P2"]["countdown_event"]) == (None, "is due")
     assert (rows["P2"]["status"], rows["P2"]["late_days"], rows["P2"]["submission_status"]) == ("open", None, None)
     assert (rows["P2"]["countdown_to"], rows["P2"]["countdown_label"]) == (rows["P2"]["due_at"], "Due in")
     # Dashboard "up next": the student's own phase wins; staff get the countdown that ends soonest.
@@ -234,6 +236,7 @@ def test_an_on_time_submission_is_final_once_the_due_date_passes(client, db):
     assert client.get("/api/proposals/mine", headers=s).json()["upload_block"] == res.json()["detail"]
     row = by_phase(client.get("/api/milestones", headers=s))["P1"]
     assert (row["submission_status"], row["late_days"], row["penalty_percent"]) == ("on_time", 0, 0)
+    assert row["submission_label"] == "On time"
 
 
 def test_extension_keeps_upload_open_and_blocks_rollover_after_template_grace(client, db):
