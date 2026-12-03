@@ -4,7 +4,7 @@ A web platform for running undergraduate theses, built for CSE470 (Software Engi
 
 ThesisFlow brings the thesis process into one place: students submit their proposals and track deadlines, faculty sign up and review work, and a single coordinator runs the course (manages accounts, sets phase deadlines, decides deletion requests). The full requirements are in `docs/470_srs_g7.pdf`.
 
-**Stack:** FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 (pgvector), React + Vite + Tailwind, all run with Docker Compose.
+**Stack:** FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 (pgvector), React + Vite + Tailwind + daisyUI, all run with Docker Compose.
 
 ## Feature list
 
@@ -373,7 +373,8 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 - Request badges refresh every 10 seconds while the tab is visible (`/api/auth/me/counts`).
 - The Deadlines page ticks its countdowns every second and reloads from the API every minute.
 - All times are shown and entered in **Asia/Dhaka** time (UTC+6); the backend stores UTC. `PUT /api/milestones/{phase}` takes `due_local` (Dhaka wall-clock time, no zone) and refuses anything else; `GET /api/milestones` returns each deadline as Dhaka `due_date` and `due_time` for the form.
-- Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices).
+- Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices). Display wording is computed there too: each deadline in `GET /api/milestones` carries `countdown_event` ("is due" / "grace time ends") and `submission_label` ("On time" or "N late days · −X%").
+- Styling is Tailwind utility classes plus daisyUI components (`btn`, `badge`, `card`, `select`, `fieldset`); no hand-written CSS.
 - Files are downloaded with `fetch` + a blob link, so a refused or missing file shows the backend's message.
 - Delete actions ask for confirmation in a dialog first.
 
