@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.user import DELETION_DELAY, VERIFY_WINDOW, Role, User
 from app.services import (
-    expense_service, group_service, notification_service, novelty_service, progress_service, proposal_service, thesis_service,
+    group_service, notification_service, progress_service, thesis_service,
 )
 
 DELETED_BY_COORDINATOR = "Your ThesisFlow account was deleted"
@@ -105,25 +105,6 @@ def _check_deletable(db: Session, user: User) -> None:
             status.HTTP_409_CONFLICT,
             "This faculty member supervises or co-supervises a thesis that isn't completed or dropped yet, so the account is kept",
         )
-
-
-def pending_counts(db: Session, user: User) -> dict[str, int]:
-    # Badge counts keyed by tool: faculty answer supervision and title requests, students answer invitations.
-    if user.role == Role.faculty:
-        counts = {"theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user)}
-        if waiting := expense_service.count_pending(db, user):  # expenses waiting for the supervisor's decision
-            counts["expenses"] = waiting
-        if unread := novelty_service.count_unread(db, user):  # new papers close to a group's topic
-            counts["novelty"] = unread
-        return counts
-    if user.role == Role.student:
-        counts = {}
-        if n := group_service.count_invitations(db, user):
-            counts["thesis"] = n
-        if unread := novelty_service.count_unread(db, user):  # new papers close to the group's topic
-            counts["novelty"] = unread
-        return counts
-    return {}  # the coordinator's requests reach the notification bell instead (notification_service)
 
 
 def list_accounts(db: Session, role: Role | None = None, id_prefix: str = "") -> list[User]:

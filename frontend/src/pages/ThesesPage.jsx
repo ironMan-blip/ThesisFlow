@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, download } from "../api/client";
 import { QUIET_DANGER, Alerts, DecideButtons, EmptyState, GroupName, ICONS, PageHeader, Person, Skeleton, ThesisBadge, VersionInfo } from "../components/ui";
 import { ReviewBadge } from "../components/Review";
@@ -44,7 +44,6 @@ function Requests({ requests, decide, busy }) {
 }
 
 export default function ThesesPage() {
-  const { refreshCounts } = useOutletContext();
   const [theses, setTheses] = useState(null);
   const [requests, setRequests] = useState([]);
   const [capacity, setCapacity] = useState(null);
@@ -68,7 +67,6 @@ export default function ThesesPage() {
     } finally {
       await load(); // a refused, stale request shows its current state
     }
-    refreshCounts();
     return `${r.group_name ?? memberNames(r)}: request ${accept ? "accepted" : "declined"}.`;
   });
 
@@ -86,7 +84,6 @@ export default function ThesesPage() {
       await api(approve ? `${url}/approve` : url, { method: approve ? "POST" : "DELETE" });
     } finally {
       await load(); // an expired request shows its current state
-      refreshCounts();
     }
     return `${t.code ?? "The thesis"}: title change ${approve ? "approved" : "rejected"}.`;
   });

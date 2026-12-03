@@ -72,7 +72,6 @@ def test_choices_are_asked_one_at_a_time_in_order(client, db):
     first = inbox(client, a)
     assert [(r["id"], r["rank"], r["slot"]) for r in first] == [(tid, 1, "supervisor")] and first[0]["reply_by"]
     assert inbox(client, b) == [] and inbox(client, c) == []  # only the one being asked sees it
-    assert client.get("/api/auth/me/counts", headers=b).json() == {"theses": 0}
 
     assert supervision_service.advance_overdue(db) == 0  # nobody is late yet
     assert answer(client, a, tid, False) == 204

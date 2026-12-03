@@ -196,7 +196,6 @@ def test_one_title_change_needs_the_supervisors_ok_within_3_days(client, db):
     change = body["title_change"]
     assert (change["title"], change["status"], body["can_request_title_change"], body["title"]) == ("b", "pending", False, "a")
     assert _ask_title(client, h, "c").status_code == 409  # one request at a time
-    assert client.get("/api/auth/me/counts", headers=sup).json() == {"theses": 1}
     assert client.get("/api/theses", headers=sup).json()[0]["title_change_request"]["id"] == change["id"]
 
     url = f"/api/proposals/title-changes/{change['id']}"
@@ -211,7 +210,6 @@ def test_one_title_change_needs_the_supervisors_ok_within_3_days(client, db):
     change = _ask_title(client, h, "b").json()["title_change"]
     db.get(TitleChange, change["id"]).created_at -= timedelta(days=3)
     db.flush()
-    assert client.get("/api/auth/me/counts", headers=sup).json() == {"theses": 0}
     r = client.post(f"/api/proposals/title-changes/{change['id']}/approve", headers=sup)
     assert r.status_code == 409 and "expired" in r.json()["detail"]
     assert client.get("/api/proposals/mine", headers=h).json()["title_change"]["status"] == "expired"

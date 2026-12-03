@@ -11,7 +11,7 @@ import { useAction } from "../useAction";
 // it runs by itself then and the coordinator can only cancel it.
 function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details, executesAt }) {
   const [requests, setRequests] = useState(null);
-  const { user, refreshCounts } = useOutletContext();
+  const { user } = useOutletContext();
   const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the request id being decided
 
   useEffect(() => {
@@ -24,7 +24,6 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
       // An approved deletion stays listed (it can still be cancelled), so reload instead of dropping the row.
       if (approve && executesAt) setRequests(await api(path));
       else setRequests((rs) => rs.filter((x) => x.id !== r.id));
-      refreshCounts();
       return `${person(r).full_name} ${approve ? approved : rejected}.`;
     });
 

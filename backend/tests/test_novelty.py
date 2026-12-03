@@ -165,15 +165,14 @@ def test_who_sees_an_alert_and_each_side_reads_it_separately(client, db):
         assert client.get("/api/novelty/mine", headers=h).status_code == 403
         assert client.post("/api/novelty/mine/read", headers=h).status_code == 403
 
-    counts = lambda h: client.get("/api/auth/me/counts", headers=h).json()
-    assert counts(s) == {"novelty": 1} and counts(sup)["novelty"] == 1 and counts(co)["novelty"] == 1
-    assert counts(other_student) == {} and "novelty" not in counts(other_faculty)
+    # The bell tells the group and its supervisors, and nobody else.
+    alerted = lambda h: "New related papers" in [n["title"] for n in client.get("/api/notifications", headers=h).json()["items"]]
+    assert [alerted(h) for h in (s, sup, co, other_student, other_faculty, c)] == [True, True, True, False, False, False]
 
     assert client.post("/api/novelty/mine/read", headers=s).json()["unread"] == 0
-    assert counts(s) == {} and counts(sup)["novelty"] == 1  # the supervisor's badge is their own
     assert client.get(f"/api/novelty/thesis/{tid}", headers=sup).json()["unread"] == 1
     assert client.post(f"/api/novelty/thesis/{tid}/read", headers=sup).json()["unread"] == 0
-    assert "novelty" not in counts(sup) and "novelty" not in counts(co)  # supervisor and co-supervisor share one side
+    assert client.get(f"/api/novelty/thesis/{tid}", headers=co).json()["unread"] == 0  # supervisor and co-supervisor share one side
     assert client.get("/api/novelty/mine", headers=s).json()["alerts"][0]["unread"] is False
 
 

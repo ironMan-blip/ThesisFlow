@@ -6,7 +6,7 @@ export function renderPage(page, user = { role: "student" }) {
   return render(
     <MemoryRouter>
       <Routes>
-        <Route element={<Outlet context={{ user, counts: {}, refreshCounts: () => {} }} />}>
+        <Route element={<Outlet context={{ user }} />}>
           <Route path="/" element={page} />
         </Route>
       </Routes>

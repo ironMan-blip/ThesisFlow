@@ -9,7 +9,7 @@ from app.services import semester_service
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -128,11 +128,6 @@ def mine(db: Session, user: User) -> MyGroupOut:
         sent_invitations=[_invitation_out(i) for i in sent],
         received_invitations=[] if group else [_invitation_out(i) for i in _live_invitations(db, invitee_id=user.id)],
     )
-
-
-def count_invitations(db: Session, user: User) -> int:
-    # Polled every 10s by the UI badge, so count in SQL.
-    return db.scalar(select(func.count()).select_from(Invitation).where(_live(), Invitation.invitee_id == user.id))
 
 
 def _cancel_invitations_to(db: Session, user_id: int, keep_id: int | None = None) -> None:

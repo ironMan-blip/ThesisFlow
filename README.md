@@ -13,7 +13,6 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 **Roles and navigation**
 - Three roles: student, faculty, coordinator (exactly one, created from `.env`).
 - Each role sees only its own tools; the API returns the tool list.
-- Count badges on tools with waiting work (deletion, restart, supervision requests).
 - Fixed sidebar on desktop, slide-out drawer on phones.
 - Dashboard "up next" panel: waiting requests to decide, else the nearest deadline with time left.
 - Each page's rules fold away under a "How this works" toggle; on long pages, success and error messages float at the bottom of the screen and can be dismissed.
@@ -165,7 +164,7 @@ There are three roles. Each one sees only its own tools in the navigation and on
 | Faculty | Theses, Proposal review, Deadlines, Account |
 | Coordinator | Deadlines, Accounts, Deletion requests, Restart requests |
 
-Tools with waiting work (deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
+Waiting work (deletion, restart, supervision, title change and expense requests, invitations, new related papers) reaches the user as a notification in the bell. The top of the dashboard shows the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
 
 Supervisor and panel member are not account roles. A supervisor is a faculty user linked to a thesis group; panel members will be linked to a defense.
 
@@ -244,7 +243,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Only the student uploads. The group (the student, the supervisor, and the co-supervisor once joined) can view and download its versions; the coordinator can't.
 - Every upload becomes a new numbered version (v1, v2, …). The page lists all past versions, newest first, with a download link.
 - Re-submitting the exact same PDF is a new version too, and it becomes the latest. Final submissions from earlier phases are never touched.
-- Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge. Waiting requests count in the supervisor's **Theses** badge.
+- Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge.
 - Versions are kept (SRS F11). Nobody can delete one, the supervisor and coordinator included. Each phase allows up to 20 versions, re-uploads included. At the cap, an upload is refused before the file is saved or scanned. Each student can try at most 30 uploads a minute, refused ones included (429).
 - PDFs with scripts, attached files (in the document or on a page), media (sound, movie, screen), 3D models or interactive forms are refused. A download name that isn't a plain `.pdf` name (hidden characters, another extension) is stored as `proposal.pdf`. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
 - Students see only their own theses. Only the thesis's group and its supervisors can download its versions, not the coordinator.
@@ -277,7 +276,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every **7 days** a background job (it checks once a minute whether one is due) looks for papers published since the last check and compares them with the topic of every **watched group**: one with an accepted thesis (formed or active) and a proposal. The topic is the thesis title and abstract. Papers published before the proposal was first uploaded are never alerted: that is prior art, the originality check's (F3) job.
 - Papers come from `paper_sources`: **OpenAlex** first, **arXiv** as the backup. Only a few keywords of the topic are sent, never the abstract. If both are down, that group is skipped, the check is recorded as partial or failed, and the next one searches the same window again (each check also looks 14 days back, since a service can list a paper days late). Nothing else in the app depends on these services.
 - `topic_matching` scores each paper from 0 to 100 (TF-IDF similarity over words); at **30** or more it becomes an alert, at most five per group per check, closest first. A paper is never alerted twice for the same group. The percentage is a prompt to read the paper, not a verdict.
-- The group's students, its supervisor and a joined co-supervisor see the alerts on **Novelty alerts**, each with its similarity, source, authors and a link. Students and supervisors **mark them read separately** (the supervisor and co-supervisor share one side), and each gets a nav badge of unread alerts. Everyone else gets 404.
+- The group's students, its supervisor and a joined co-supervisor see the alerts on **Novelty alerts**, each with its similarity, source, authors and a link. Students and supervisors **mark them read separately** (the supervisor and co-supervisor share one side); each new batch of papers sends them a bell notification. Everyone else gets 404.
 - The coordinator sees only the **checks** (when, how many groups, papers and alerts, what could not be checked) and can queue one with **Run a check now**; they never see a topic or a paper.
 - **F3 plug-in points:** `paper_sources.search_papers(query, since)` is the shared way to fetch published papers; `topic_matching.score_papers` is the one function that decides how close a paper is, so F3's semantic (embedding) search can replace its body without touching F9; `novelty_service.topic_of(thesis)` gives a group's topic text. Alerts store the paper's details themselves and reference nothing of F3's.
 
@@ -296,7 +295,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Expenses belong to the **thesis**, so every member of the group shares them. Logging opens once the group is **registered for P1** (`active`) and closes, read-only, when the thesis is completed or archived.
 - A member can edit or delete an expense **only while it is waiting**. The thesis's **supervisor** approves it, or rejects it with a reason; a decision is final. A joined co-supervisor can read the expenses but not decide them. Everyone else, and the coordinator, gets 404.
 - The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
-- Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV. Supervisors see a count badge for expenses waiting for them.
+- Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV.
 
 ### 11. Proposal review (F13)
 
@@ -370,7 +369,6 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 - The session is the HttpOnly cookie from login; `api/client.js` adds the `X-ThesisFlow` header to every call. A `401` sends the user to `/login`.
 - `Layout` loads `/api/auth/me` and shows only the tools in `user.tools`. The API refuses calls for tools a role doesn't have.
-- Request badges refresh every 10 seconds while the tab is visible (`/api/auth/me/counts`).
 - The Deadlines page ticks its countdowns every second and reloads from the API every minute.
 - All times are shown and entered in **Asia/Dhaka** time (UTC+6); the backend stores UTC. `PUT /api/milestones/{phase}` takes `due_local` (Dhaka wall-clock time, no zone) and refuses anything else; `GET /api/milestones` returns each deadline as Dhaka `due_date` and `due_time` for the form.
 - Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices). Display wording is computed there too: each deadline in `GET /api/milestones` carries `countdown_event` ("is due" / "grace time ends") and `submission_label` ("On time" or "N late days · −X%").
@@ -409,7 +407,7 @@ backend/tests/              pytest
 frontend/src/
   pages/        View: one file per page (RequestsPage = deletion + restart requests, AccountsPage = coordinator account list)
   components/   View: Layout (auth guard + sidebar nav, drawer on phones), ui.jsx (Icon/ICONS, Logo, PageHeader,
-                Skeleton, Alerts, Avatar, Person, EmptyState, CountBadge)
+                Skeleton, Alerts, Avatar, Person, EmptyState)
   api/client.js fetch wrapper (sends the session cookie + `X-ThesisFlow` header)
   useAction.js  busy / error / success state for a page's API calls
   tools.jsx     nav + dashboard entry for each tool key the API returns in user.tools
@@ -429,7 +427,6 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/auth/logout` (ends all of this person's sessions) | logged in |
 | GET | `/api/auth/me` | logged in |
 | POST | `/api/auth/me/deletion-request` (`{reason}`) | student, faculty |
-| GET | `/api/auth/me/counts` (pending-request badges per tool) | logged in |
 | GET | `/api/auth/accounts` (`?role=&id_prefix=` filters) | coordinator |
 | POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: deletes at once, emails the owner) | coordinator |
 | GET / POST / DELETE | `/api/auth/deletion-requests[/{id}[/approve]]` (list, approve, reject or cancel) | coordinator |

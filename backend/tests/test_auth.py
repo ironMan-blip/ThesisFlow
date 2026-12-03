@@ -155,8 +155,6 @@ def test_verifying_the_email_approves_the_sign_up(client, db):
     assert login(client).status_code == 403  # the code comes first
     assert verify(client).json()["approved"] is True
     assert login(client).status_code == 200  # no coordinator step
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    assert "registration_requests" not in client.get("/api/auth/me/counts", headers=coord).json()
 
 
 def test_ensure_admin_creates_and_resets(client, db, monkeypatch):
@@ -338,14 +336,7 @@ def test_coordinator_lists_and_deletes_accounts_at_once(client, db, tmp_path, ti
     assert delete(by_email["s@b.com"]).status_code == 404
 
 
-def test_pending_counts_and_name_fields(client, db):
-    student = auth(client, db, "s@b.com")
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
-
-    assert client.get("/api/auth/me/counts", headers=student).json() == {}
-    assert client.get("/api/auth/me/counts", headers=coord).json() == {}  # the bell alerts the coordinator instead
-
+def test_name_fields():
     user = User(full_name="ada byron king")
     assert (user.first_name, user.monogram) == ("ada", "AB")
 

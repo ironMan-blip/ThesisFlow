@@ -129,7 +129,7 @@ function RejectDialog({ expense, busy, onCancel, onSubmit }) {
 }
 
 export default function ExpensesPage() {
-  const { user, refreshCounts } = useOutletContext();
+  const { user } = useOutletContext();
   const isStudent = user.role === "student";
   const [theses, setTheses] = useState(null); // faculty pick a thesis; students only have their own
   const [thesisId, setThesisId] = useState(null);
@@ -192,7 +192,6 @@ export default function ExpensesPage() {
     run(`d-${x.id}`, async () => {
       await api(`/expenses/${x.id}/${action}`, { method: "POST", body });
       await reload();
-      refreshCounts();
       return message;
     });
 

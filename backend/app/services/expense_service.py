@@ -229,19 +229,6 @@ def for_thesis(db: Session, user: User, thesis_id: int) -> ExpenseListOut:
     return _listing(db, user, _visible(db, user, thesis_id))
 
 
-def count_pending(db: Session, supervisor: User) -> int:
-    """Supervisor badge: expenses waiting for their decision. Polled every 10s, so counted in SQL."""
-    return db.scalar(
-        select(func.count(Expense.id))
-        .join(Thesis, Thesis.id == Expense.thesis_id)
-        .where(
-            Thesis.supervisor_id == supervisor.id,
-            Thesis.status == ThesisStatus.active,
-            Expense.status == ExpenseStatus.pending,
-        )
-    )
-
-
 # ---- students: add, edit, delete ----------------------------------------------------------------------------
 
 

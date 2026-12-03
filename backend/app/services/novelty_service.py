@@ -19,7 +19,7 @@ joined co-supervisor; nobody else, the coordinator included (they see only the r
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.novelty import LEVELS, AlertListOut, AlertOut, RunOut, RunsOut
 from app.schemas.thesis import PersonOut, ThesisOut
-from app.services import paper_sources, thesis_service, topic_matching
+from app.services import notification_service, paper_sources, thesis_service, topic_matching
 
 WEEK = timedelta(days=7)
 INTERVAL_DAYS = WEEK // timedelta(days=1)
@@ -126,6 +126,7 @@ def execute(db: Session, run: NoveltyRun, sources=None, now: datetime | None = N
     for thesis_id, papers in candidates.items():
         percent = [round(s * 100) for s in scores[thesis_id]]
         hits = sorted(((p_, p) for p_, p in zip(percent, papers) if p_ >= topic_matching.ALERT_PERCENT), key=lambda h: -h[0])[:MAX_ALERTS]
+        found = 0
         try:
             with db.begin_nested():  # a group deleted meanwhile must not stop the rest
                 for similarity, p in hits:
@@ -138,9 +139,15 @@ def execute(db: Session, run: NoveltyRun, sources=None, now: datetime | None = N
                         .on_conflict_do_nothing(constraint="uq_novelty_alerts_paper")
                         .returning(NoveltyAlert.id)
                     ).all()
-                    created += len(inserted)
+                    found += len(inserted)
         except IntegrityError:
             continue
+        created += found
+        if found and (thesis := db.get(Thesis, thesis_id)):
+            notification_service.notify(
+                db, notification_service.thesis_people(thesis), "New related papers",
+                f"{found} new paper{'s' if found > 1 else ''} close to your thesis topic.", "/novelty",
+            )
 
     run = db.get(NoveltyRun, run_id)
     run.theses_checked, run.papers_seen = len(candidates), sum(len(v) for v in candidates.values())
@@ -295,15 +302,3 @@ def mark_read_mine(db: Session, user: User) -> AlertListOut:
 
 def mark_read_thesis(db: Session, user: User, thesis_id: int) -> AlertListOut:
     return mark_read(db, user, _visible(db, user, thesis_id))
-
-
-def count_unread(db: Session, user: User) -> int:
-    """Nav badge: alerts the caller's side hasn't read. Polled every 10s, so counted in SQL."""
-    query = select(func.count(NoveltyAlert.id)).join(Thesis, Thesis.id == NoveltyAlert.thesis_id).where(Thesis.status.in_(FORMED))
-    if user.role == Role.student:
-        if user.thesis_id is None:
-            return 0
-        return db.scalar(query.where(Thesis.id == user.thesis_id, NoveltyAlert.student_seen_at.is_(None)))
-    joined = (Thesis.co_supervisor_id == user.id) & Thesis.co_supervisor_accepted.is_(True) & Thesis.co_supervisor_approved.is_(True)
-    mine_ = or_(Thesis.supervisor_id == user.id, joined)
-    return db.scalar(query.where(mine_, NoveltyAlert.supervisor_seen_at.is_(None)))
