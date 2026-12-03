@@ -14,7 +14,7 @@ from app.models.milestone import MilestoneTemplate, Phase
 from app.models.proposal import ProposalVersion
 from app.models.user import Role, User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS
-from app.services import proposal_service
+from app.services import progress_service, proposal_service
 from app.services.progress_service import current_semester_id
 from tests.helpers import ask_supervisor, PDF, REASON, make_pdf, auth, me, student, supervised_student, upload
 
@@ -99,6 +99,21 @@ def test_only_the_student_and_their_supervisors_see_versions(client, db):
     assert (file(other), file(other_faculty)) == (404, 404)
     assert file(coord) == 404  # the coordinator runs semesters and accounts, never individual theses
     assert client.get("/api/theses", headers=coord).status_code == 403
+
+
+def test_a_student_who_left_a_group_that_carries_on_cannot_download_its_versions(client, db):
+    owner = student(client, db, "left@x.com")
+    vid = upload(client, owner).json()["versions"][0]["id"]
+    file = lambda: client.get(f"/api/proposals/versions/{vid}/file", headers=owner).status_code
+    user = db.get(User, me(client, owner)["id"])
+    thesis = user.thesis
+    progress_service.release_thesis(db, user)  # as an approved restart does; the teammates keep the thesis
+    db.commit()
+    assert file() == 404
+    for m in thesis.members:  # the rest leave too: the thesis is an archive, and its requester sees it again
+        progress_service.release_thesis(db, m)
+    db.commit()
+    assert file() == 200
 
 
 def test_a_joined_co_supervisor_downloads_but_only_the_student_uploads(client, db):
