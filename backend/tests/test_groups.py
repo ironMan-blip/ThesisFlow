@@ -53,7 +53,9 @@ def test_invite_accept_and_group_becomes_ready_at_three(client, db):
     a, b, c = students(client, db, 3)
     create(client, a)
     assert join(client, a, b).json()["group"]["members_needed"] == 1
+    assert client.get("/api/notifications", headers=c).json()["waiting"] == {}
     assert invite(client, a, c).status_code == 201
+    assert client.get("/api/notifications", headers=c).json()["waiting"] == {"thesis": 1}
     assert invite(client, a, c).status_code == 409  # already invited
     assert invite(client, b, c).status_code == 403  # only the leader invites
     inv = mine(client, c)["received_invitations"][0]
@@ -94,6 +96,7 @@ def test_decline_cancel_and_joining_cancels_other_invitations(client, db):
     client.post(f"/api/groups/invitations/{second['id']}/accept", headers=d)
     state = mine(client, d)
     assert state["group"]["name"] == "B" and state["received_invitations"] == []
+    assert client.get("/api/notifications", headers=d).json()["waiting"] == {}
 
 
 def test_invitation_expires_after_three_days(client, db):
@@ -104,6 +107,7 @@ def test_invitation_expires_after_three_days(client, db):
     inv.created_at -= timedelta(days=3, minutes=1)
     db.flush()
     assert mine(client, b)["received_invitations"] == [] and mine(client, a)["sent_invitations"] == []
+    assert client.get("/api/notifications", headers=b).json()["waiting"] == {}
     assert client.post(f"/api/groups/invitations/{inv.id}/accept", headers=b).status_code == 404
     assert invite(client, a, b).status_code == 201  # the lapsed one no longer blocks a new one
 

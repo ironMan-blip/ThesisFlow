@@ -24,7 +24,7 @@ from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.schemas.notification import NotificationsOut
-from app.services import progress_service
+from app.services import expense_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
 
 log = logging.getLogger(__name__)
 
@@ -308,9 +308,29 @@ def send_emails(db: Session) -> None:
         mailer.close()
 
 
+def waiting(db: Session, user: User) -> dict[str, int]:
+    """Open work for the user, per tool, from the live data: unlike an alert, it stays until the work is done."""
+    if user.role == Role.faculty:
+        counts = {
+            "theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user),
+            "expenses": expense_service.count_pending(db, user),
+            "novelty": novelty_service.count_unread(db, user),
+        }
+    elif user.role == Role.student:
+        counts = {"thesis": group_service.count_invitations(db, user), "novelty": novelty_service.count_unread(db, user)}
+    else:
+        pending_deletion = (User.deletion_requested_at.is_not(None)) & User.deletion_approved_at.is_(None)
+        counts = {
+            "deletion_requests": db.scalar(select(func.count(User.id)).where(pending_deletion)),
+            "restart_requests": progress_service.count_restarts(db),
+        }
+    return {tool: n for tool, n in counts.items() if n}
+
+
 def inbox(db: Session, user: User) -> NotificationsOut:
     mine = Notification.user_id == user.id
     return NotificationsOut(
+        waiting=waiting(db, user),
         unread=db.scalar(select(func.count(Notification.id)).where(mine, Notification.read_at.is_(None))),
         items=list(db.scalars(select(Notification).where(mine).order_by(Notification.id.desc()).limit(INBOX_SIZE))),
         email_notifications=user.email_notifications,

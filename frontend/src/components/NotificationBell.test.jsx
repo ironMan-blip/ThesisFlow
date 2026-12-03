@@ -40,4 +40,13 @@ describe("NotificationBell (F14)", () => {
     await waitFor(() => expect(setData).toHaveBeenCalledWith(next));
     expect(api).toHaveBeenCalledWith("/notifications/settings", { method: "PUT", body: { email_notifications: false } });
   });
+
+  it("keeps open work in the badge and a waiting list, even with every alert read", () => {
+    show({ unread: 0, items: [item({ read: true })], email_notifications: true, waiting: { deletion_requests: 2 } });
+    const bell = screen.getByLabelText("Notifications, 2 waiting for you");
+    expect(bell.textContent).toContain("2");
+    fireEvent.click(bell);
+    expect(screen.getByText("Waiting for you")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Deletion requests\s*2/ })).toBeTruthy();
+  });
 });

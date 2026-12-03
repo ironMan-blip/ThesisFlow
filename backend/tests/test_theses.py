@@ -79,6 +79,7 @@ def test_group_forms_when_the_supervisor_accepts(client, db):
     assert (flags["can_cancel"], flags["show_p1_registration"], flags["can_add_co_supervisor"]) == (True, False, False)
     assert add_co(client, s, auth(client, db, "co@x.com", Role.faculty)).status_code == 409  # only after forming
     assert ask(client, db, s, sup).status_code == 409  # one group at a time
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {"theses": 1}
     assert answer(client, other_student, t["id"]) == 403
 
     assert answer(client, sup, t["id"]) == 204
@@ -86,6 +87,7 @@ def test_group_forms_when_the_supervisor_accepts(client, db):
     t = flags["thesis"]
     assert (t["status"], t["code"]) == ("formed", None)  # active, with a thesis ID, at P1 registration
     assert (flags["can_cancel"], flags["show_p1_registration"], flags["can_add_co_supervisor"]) == (False, True, True)
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {}  # answered, so no longer waiting
     assert [x["id"] for x in client.get("/api/theses", headers=sup).json()] == [t["id"]]
     assert client.get("/api/theses", headers=s).status_code == 403
     assert client.get("/api/theses", headers=coord).status_code == 403  # the coordinator never sees theses
@@ -147,6 +149,7 @@ def test_either_declining_the_co_supervisor_keeps_the_group(client, db):
 
     add_co(client, s, co)
     assert client.delete("/api/theses/mine/co-supervisor", headers=s).json()["thesis"]["co_supervisor"] is None
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {}
 
 
 def test_a_stale_answer_never_approves_a_swapped_co_supervisor(client, db):
@@ -215,8 +218,10 @@ def test_missed_deadline_freezes_until_restart_at_p1(client, db):
     close(db, Phase.P1)
     alert = client.get("/api/notifications", headers=coord).json()["items"][0]
     assert (alert["title"], alert["link"]) == ("Restart request", "/restart-requests")
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {"restart_requests": 1}
     uid = client.get("/api/auth/restart-requests", headers=coord).json()[0]["id"]
     assert client.post(f"/api/auth/restart-requests/{uid}/approve", headers=coord).status_code == 200
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {}
     assert client.get("/api/auth/restart-requests", headers=coord).json() == []
 
     # Approved, but the fresh start waits for the next semester.

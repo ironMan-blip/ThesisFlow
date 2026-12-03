@@ -9,7 +9,7 @@ from app.services import semester_service
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -332,3 +332,8 @@ def save_profile(db: Session, user: User, data: ProfileIn) -> ProfileOut:
     )
     db.commit()
     return get_profile(db, user)
+
+
+def count_invitations(db: Session, user: User) -> int:
+    # Part of the bell.s "waiting" list, polled every 30s, so count in SQL.
+    return db.scalar(select(func.count()).select_from(Invitation).where(_live(), Invitation.invitee_id == user.id))

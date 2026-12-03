@@ -21,7 +21,7 @@ semesters and accounts and never sees individual theses.
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.group import MIN_MEMBERS, Group, GroupMember
@@ -344,3 +344,8 @@ def drop_requests_to(db: Session, member: User) -> None:
         t.clear_co_supervisor()
     supervision_service.drop_asked(db, member)  # groups asking them move on to their next choice, or the queue
 
+
+
+def count_requests(db: Session, member: User) -> int:
+    # Part of the bell.s "waiting" list, polled every 30s, so count in SQL.
+    return db.scalar(_requests(member).with_only_columns(func.count()))

@@ -143,7 +143,7 @@ export default function Layout() {
 
       <main id="main" className="lg:pl-64">
         <div key={pathname} className="mx-auto max-w-5xl px-4 py-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 sm:px-8 sm:py-10">
-          <Outlet context={{ user }} />
+          <Outlet context={{ user, refreshInbox: inbox.refresh }} />
         </div>
       </main>
     </div>

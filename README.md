@@ -164,7 +164,7 @@ There are three roles. Each one sees only its own tools in the navigation and on
 | Faculty | Theses, Proposal review, Deadlines, Account |
 | Coordinator | Deadlines, Accounts, Deletion requests, Restart requests |
 
-Waiting work (deletion, restart, supervision, title change and expense requests, invitations, new related papers) reaches the user as a notification in the bell. The top of the dashboard shows the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
+Waiting work (deletion, restart, supervision, title change and expense requests, invitations, new related papers) reaches the user as a notification in the bell. The bell also has a "Waiting for you" list (`waiting` in `GET /api/notifications`), counted from the live data, so open work stays there until it is done, even after its alert is read; the red count is unread alerts plus waiting items. The top of the dashboard shows the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
 
 Supervisor and panel member are not account roles. A supervisor is a faculty user linked to a thesis group; panel members will be linked to a defense.
 

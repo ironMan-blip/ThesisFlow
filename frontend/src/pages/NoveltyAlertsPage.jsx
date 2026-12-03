@@ -98,7 +98,7 @@ function Runs({ runs, busy, onRun }) {
 }
 
 export default function NoveltyAlertsPage() {
-  const { user } = useOutletContext();
+  const { user, refreshInbox } = useOutletContext();
   const isStudent = user.role === "student";
   const isCoordinator = user.role === "coordinator";
   const [theses, setTheses] = useState(null); // supervisors pick a thesis; students only have their own
@@ -144,6 +144,7 @@ export default function NoveltyAlertsPage() {
   const markRead = () =>
     run("read", async () => {
       setData(await api(isStudent ? "/novelty/mine/read" : `/novelty/thesis/${thesisId}/read`, { method: "POST" }));
+      refreshInbox();
       return null;
     });
 

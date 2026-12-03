@@ -168,8 +168,13 @@ def test_who_sees_an_alert_and_each_side_reads_it_separately(client, db):
     # The bell tells the group and its supervisors, and nobody else.
     alerted = lambda h: "New related papers" in [n["title"] for n in client.get("/api/notifications", headers=h).json()["items"]]
     assert [alerted(h) for h in (s, sup, co, other_student, other_faculty, c)] == [True, True, True, False, False, False]
+    waiting = lambda h: client.get("/api/notifications", headers=h).json()["waiting"]
+    assert client.post("/api/notifications/read", headers=sup).status_code == 204
+    assert waiting(sup) == {"novelty": 1}  # reading the bell alert doesn't hide the unread papers
+    assert waiting(s) == {"novelty": 1} and waiting(other_student) == {} and waiting(c) == {}
 
     assert client.post("/api/novelty/mine/read", headers=s).json()["unread"] == 0
+    assert waiting(s) == {} and waiting(sup) == {"novelty": 1}  # each side reads its own
     assert client.get(f"/api/novelty/thesis/{tid}", headers=sup).json()["unread"] == 1
     assert client.post(f"/api/novelty/thesis/{tid}/read", headers=sup).json()["unread"] == 0
     assert client.get(f"/api/novelty/thesis/{tid}", headers=co).json()["unread"] == 0  # supervisor and co-supervisor share one side

@@ -472,3 +472,7 @@ def reject_restart(db: Session, user_id: int) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def count_restarts(db: Session) -> int:
+    return db.scalar(_restarts().with_only_columns(func.count()))

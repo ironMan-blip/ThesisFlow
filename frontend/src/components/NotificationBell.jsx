@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { when } from "../format";
 import { Icon } from "./ui";
+import { TOOLS } from "../tools";
 
 const BELL = <><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>;
 
@@ -47,6 +48,9 @@ export default function NotificationBell({ inbox, align = "left", className = ""
   }, [open]);
 
   if (!data) return null;
+  const waiting = Object.entries(data.waiting ?? {});
+  const pending = waiting.reduce((sum, [, n]) => sum + n, 0);
+  const badge = data.unread + pending;
   const write = (path, body) => api(path, { method: body ? "PUT" : "POST", body }).catch(() => {});
 
   const openItem = async (n) => {
@@ -68,15 +72,15 @@ export default function NotificationBell({ inbox, align = "left", className = ""
     <div ref={box} className={`relative ${className}`}>
       <button
         onClick={() => setOpen((o) => !o)}
-        aria-label={data.unread ? `Notifications, ${data.unread} unread` : "Notifications"}
+        aria-label={badge ? `Notifications, ${[data.unread && `${data.unread} unread`, pending && `${pending} waiting for you`].filter(Boolean).join(", ")}` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="true"
         className="btn btn-ghost btn-square relative text-zinc-600"
       >
         <Icon>{BELL}</Icon>
-        {data.unread > 0 && (
+        {badge > 0 && (
           <span className="badge badge-xs badge-error absolute -right-0.5 -top-0.5 tabular-nums" aria-hidden="true">
-            {data.unread > 99 ? "99+" : data.unread}
+            {badge > 99 ? "99+" : badge}
           </span>
         )}
       </button>
@@ -90,8 +94,30 @@ export default function NotificationBell({ inbox, align = "left", className = ""
             <h2 className="text-sm font-semibold">Notifications</h2>
             {data.unread > 0 && <button onClick={readAll} className="btn btn-ghost btn-xs">Mark all read</button>}
           </div>
+          {waiting.length > 0 && (
+            <div className="border-b border-base-300 bg-amber-50/60 px-2 py-2">
+              <h3 className="px-2 pb-1 text-xs font-medium text-amber-900">Waiting for you</h3>
+              <ul>
+                {waiting.map(([tool, n]) => (
+                  <li key={tool}>
+                    <button
+                      onClick={() => {
+                        setOpen(false);
+                        navigate(TOOLS[tool].to);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-amber-100/70 focus-visible:bg-amber-100/70 focus-visible:outline-none"
+                    >
+                      <Icon className="size-4 text-amber-700">{TOOLS[tool].icon}</Icon>
+                      <span className="flex-1 truncate">{TOOLS[tool].title}</span>
+                      <span className="badge badge-sm badge-soft badge-warning tabular-nums">{n > 99 ? "99+" : n}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {data.items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-zinc-500">You're all caught up.</p>
+            !pending && <p className="px-4 py-8 text-center text-sm text-zinc-500">You're all caught up.</p>
           ) : (
             <ul className="max-h-96 divide-y divide-base-200 overflow-y-auto">
               {data.items.map((n) => (

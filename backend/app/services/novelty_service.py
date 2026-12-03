@@ -19,7 +19,7 @@ joined co-supervisor; nobody else, the coordinator included (they see only the r
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -302,3 +302,15 @@ def mark_read_mine(db: Session, user: User) -> AlertListOut:
 
 def mark_read_thesis(db: Session, user: User, thesis_id: int) -> AlertListOut:
     return mark_read(db, user, _visible(db, user, thesis_id))
+
+
+def count_unread(db: Session, user: User) -> int:
+    """Waiting list in the bell: alerts the caller's side hasn't read. Polled with the bell, so counted in SQL."""
+    query = select(func.count(NoveltyAlert.id)).join(Thesis, Thesis.id == NoveltyAlert.thesis_id).where(Thesis.status.in_(FORMED))
+    if user.role == Role.student:
+        if user.thesis_id is None:
+            return 0
+        return db.scalar(query.where(Thesis.id == user.thesis_id, NoveltyAlert.student_seen_at.is_(None)))
+    joined = (Thesis.co_supervisor_id == user.id) & Thesis.co_supervisor_accepted.is_(True) & Thesis.co_supervisor_approved.is_(True)
+    mine_ = or_(Thesis.supervisor_id == user.id, joined)
+    return db.scalar(query.where(mine_, NoveltyAlert.supervisor_seen_at.is_(None)))

@@ -475,3 +475,16 @@ def clear_budget(db: Session) -> BudgetOut:
         db.delete(row)
     db.commit()
     return get_budget(db)
+
+
+def count_pending(db: Session, supervisor: User) -> int:
+    """Waiting list in the bell: expenses waiting for their decision. Polled with the bell, so counted in SQL."""
+    return db.scalar(
+        select(func.count(Expense.id))
+        .join(Thesis, Thesis.id == Expense.thesis_id)
+        .where(
+            Thesis.supervisor_id == supervisor.id,
+            Thesis.status == ThesisStatus.active,
+            Expense.status == ExpenseStatus.pending,
+        )
+    )
