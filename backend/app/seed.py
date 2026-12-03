@@ -29,7 +29,7 @@ from app.models.group import Group, GroupMember, Invitation, StudentProfile
 from app.models.user import Role
 from app.schemas.user import EMAIL_DOMAINS, TEST_EMAIL_DOMAINS
 from app.security import hash_password
-from app.services import auth_service, progress_service
+from app.services import auth_service, notification_service, progress_service
 
 STUDENT_DOMAIN = TEST_EMAIL_DOMAINS[Role.student]
 
@@ -144,6 +144,7 @@ def main():
                                   bio=f"Hi, I'm {name.split()[0]}. Looking for a thesis group."))
         loose["Tanjim Rahman"].deletion_requested_at = now - timedelta(hours=3)
         loose["Tanjim Rahman"].deletion_reason = "I am transferring to another university next semester."
+        notification_service.deletion_requested(db, loose["Tanjim Rahman"])  # what the request endpoint would send
 
         for gname, state, sup, co, n_versions, title, names in GROUPS:
             members = [user(n) for n in names]
@@ -175,6 +176,7 @@ def main():
             db.flush()
             if state == "frozen":
                 members[1].restart_requested_at = now - timedelta(hours=5)
+                notification_service.restart_requested(db, members[1])
 
             if n_versions:
                 proposal = Proposal(thesis_id=thesis.id)

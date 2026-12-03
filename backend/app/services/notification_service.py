@@ -66,6 +66,17 @@ def coordinators(db: Session) -> list[User]:
     return list(db.scalars(select(User).where(User.role == Role.coordinator)))
 
 
+def deletion_requested(db: Session, user: User) -> None:
+    notify(
+        db, coordinators(db), "Account deletion request",
+        f"{user.full_name} asked to delete their account. Reason: {user.deletion_reason}", "/deletion-requests",
+    )
+
+
+def restart_requested(db: Session, user: User) -> None:
+    notify(db, coordinators(db), "Restart request", f"{user.full_name} asked to restart at P1.", "/restart-requests")
+
+
 def thesis_people(thesis: Thesis, but: User | None = None) -> list[User]:
     """Everyone on a thesis (members, supervisor, joined co-supervisor), except `but`, who did the thing."""
     people = [*thesis.members, thesis.supervisor, thesis.co_supervisor if thesis.co_supervisor_joined else None]
