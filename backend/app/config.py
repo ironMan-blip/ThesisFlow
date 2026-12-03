@@ -24,14 +24,20 @@ class Settings(BaseSettings):
     # Virus scanner for uploads (app.virus_scan). Not a secret: clamd has no host port.
     clamav_host: str = "clamav"
     clamav_port: int = 3310
-    # Notification emails (F14) over SMTP (STARTTLS), e.g. Gmail with an app password, or Brevo's SMTP relay.
+    # Notification emails (F14) over SMTP (STARTTLS). Each email tries the primary server, then the backup.
+    # E.g. Gmail with an app password as primary and Brevo's free SMTP relay as backup.
     # Without SMTP_HOST no email is sent; the bell still has every alert.
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None
-    # From address; defaults to SMTP_USER. Gmail needs it to be that account (or one of its aliases).
-    email_sender: str | None = None
+    # From address; defaults to the user. Gmail needs its own address (or an alias); Brevo a sender verified there.
+    smtp_sender: str | None = None
+    smtp_backup_host: str | None = None
+    smtp_backup_port: int = 587
+    smtp_backup_user: str | None = None
+    smtp_backup_password: str | None = None
+    smtp_backup_sender: str | None = None
     # Where users open the app; emails link here. Not a secret.
     app_url: str = "http://localhost:5174"
     jwt_expire_minutes: int = 60 * 24

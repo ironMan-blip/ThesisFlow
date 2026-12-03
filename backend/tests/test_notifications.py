@@ -24,13 +24,17 @@ def supervised_student(client, db, email):
     return out
 
 
-def fake_smtp(monkeypatch, send=None, connect=None):
-    """Stand in for the SMTP server; returns the list of messages it accepts."""
+def fake_smtp(monkeypatch, send=None, connect=None, backup=None):
+    """Stand in for the SMTP servers; returns the messages they accept, each marked with .via (the host).
+    send/connect are the primary's failures; backup, when given, sets up a backup server with its own {send, connect}."""
     sent = []
+    behaviour = {"smtp.test": {"send": send, "connect": connect}, "backup.test": backup or {}}
 
     class FakeSMTP:
-        def __init__(self, *a, **kw):
-            connect and connect()
+        def __init__(self, host, *a, **kw):
+            self.host = host
+            fail = behaviour[host].get("connect")
+            fail and fail()
 
         def starttls(self, **kw):
             pass
@@ -39,13 +43,19 @@ def fake_smtp(monkeypatch, send=None, connect=None):
             pass
 
         def send_message(self, msg):
-            send and send()
+            fail = behaviour[self.host].get("send")
+            fail and fail()
+            msg.via = self.host
             sent.append(msg)
 
         def quit(self):
             pass
 
+        def close(self):
+            pass
+
     monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_backup_host", "backup.test" if backup is not None else None)
     monkeypatch.setattr(notification_service.smtplib, "SMTP", FakeSMTP)
     return sent
 
@@ -216,3 +226,43 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
     ]
     # The user's own request alerts nobody but the coordinator's badge.
     assert _inbox(client, coord)["items"] == []
+
+
+def test_backup_server_takes_over(client, db, monkeypatch):
+    # Two students, so each round has two emails: a down primary is tried once, then skipped for the round.
+    users = [db.get(User, me(client, auth(client, db, f"s{i}@x.com"))["id"]) for i in range(2)]
+    rows = lambda: db.scalars(select(EmailOutbox)).all()
+
+    def notify():
+        notification_service.notify(db, users, "Test alert", "body")
+        db.commit()
+
+    calls = []
+
+    def down():
+        calls.append(1)
+        raise ConnectionRefusedError("no route")
+
+    def reject():
+        raise smtplib.SMTPDataError(550, b"5.7.1 message rejected")
+
+    def quota():
+        calls.append(1)
+        raise smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded")
+
+    for primary in ({"connect": down}, {"send": reject}, {"send": quota}):
+        db.execute(delete(EmailOutbox))
+        notify()
+        calls.clear()
+        sent = fake_smtp(monkeypatch, backup={}, **primary)
+        notification_service.send_emails(db)
+        assert [m.via for m in sent] == ["backup.test", "backup.test"]
+        assert all(r.sent_at and r.attempts == 0 for r in rows())
+        assert len(calls) <= 1  # a server that is down is tried once per round, not once per email
+
+    # Both down: nothing sent and no email loses a try.
+    db.execute(delete(EmailOutbox))
+    notify()
+    sent = fake_smtp(monkeypatch, connect=down, backup={"connect": down})
+    notification_service.send_emails(db)
+    assert sent == [] and {(r.sent_at, r.attempts) for r in rows()} == {(None, 0)}

@@ -6,6 +6,7 @@ The background loop in main.py sends reminders and waiting emails every minute.
 import logging
 import smtplib
 import ssl
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -106,11 +107,33 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
     db.commit()
 
 
-def _message(email: str, name: str | None, subject: str, link: str | None = None) -> EmailMessage:
+@dataclass(frozen=True)
+class _Server:
+    host: str
+    port: int
+    user: str | None
+    password: str | None
+    sender: str
+
+
+def _servers() -> list[_Server]:
+    """The SMTP servers to use, in order: the primary, then the backup. Empty when email isn't set up."""
+    configured = (
+        (settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_password, settings.smtp_sender),
+        (settings.smtp_backup_host, settings.smtp_backup_port, settings.smtp_backup_user, settings.smtp_backup_password,
+         settings.smtp_backup_sender),
+    )
+    return [
+        _Server(host, port, user, password, sender or user or settings.admin_email)
+        for host, port, user, password, sender in configured if host
+    ]
+
+
+def _message(sender: str, email: str, name: str | None, subject: str, link: str | None = None) -> EmailMessage:
     """One email. Only the subject (the app's own alert title) and the app's own link go in: never user text."""
     url = settings.app_url.rstrip("/") + (link or "/")
     msg = EmailMessage()
-    msg["From"] = formataddr(("ThesisFlow", settings.email_sender or settings.smtp_user or settings.admin_email))
+    msg["From"] = formataddr(("ThesisFlow", sender))
     msg["To"] = formataddr((name or "", email))
     msg["Subject"] = subject
     msg.set_content(f"{subject}.\n\nOpen ThesisFlow to see the details: {url}")
@@ -118,13 +141,6 @@ def _message(email: str, name: str | None, subject: str, link: str | None = None
         f'<p>{escape(subject)}.</p><p><a href="{escape(url)}">Open ThesisFlow</a> to see the details.</p>', subtype="html"
     )
     return msg
-
-
-def _connect() -> smtplib.SMTP:
-    smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
-    smtp.starttls(context=ssl.create_default_context())
-    smtp.login(settings.smtp_user, settings.smtp_password)
-    return smtp
 
 
 def email_without_account(db: Session, email: str, name: str, subject: str) -> None:
@@ -139,16 +155,75 @@ def _server_down(exc: Exception) -> bool:
     if isinstance(exc, smtplib.SMTPConnectError):
         return True
     if isinstance(exc, smtplib.SMTPResponseException):
-        return 400 <= exc.smtp_code < 500 or exc.smtp_code in (530, 534, 535)  # temporary, or login refused
+        # Temporary, login refused, or Gmail's daily quota used up (550 5.4.5).
+        return 400 <= exc.smtp_code < 500 or exc.smtp_code in (530, 534, 535) or b"5.4.5" in exc.smtp_error
     return isinstance(exc, OSError)  # network, timeout, dropped connection (smtplib errors are OSErrors too)
+
+
+class _Mailer:
+    """Sends over the first server that takes the email, one login per server per round. A server that is down is
+    skipped for the rest of the round, so an outage of one costs one try, not one per email."""
+
+    def __init__(self, servers: list[_Server]):
+        self.servers = servers
+        self.open: dict[_Server, smtplib.SMTP] = {}
+        self.down: set[_Server] = set()
+
+    def all_down(self) -> bool:
+        return len(self.down) == len(self.servers)
+
+    def send(self, email: str, name: str | None, subject: str, link: str | None = None) -> None:
+        """Raises the last server's error if no server took it."""
+        error: Exception | None = None
+        for server in self.servers:
+            if server in self.down:
+                continue
+            try:
+                if server not in self.open:
+                    self.open[server] = self._connect(server)
+                self.open[server].send_message(_message(server.sender, email, name, subject, link))
+                return
+            except Exception as exc:  # noqa: BLE001 - any failure: try the next server
+                error = exc
+                if _server_down(exc):
+                    self.down.add(server)
+                    self._close(server)
+                log.warning("Email server %s failed, trying the next: %s", server.host, exc)
+        raise error or RuntimeError("Every email server is down this round")
+
+    @staticmethod
+    def _connect(server: _Server) -> smtplib.SMTP:
+        smtp = smtplib.SMTP(server.host, server.port, timeout=10)
+        try:
+            smtp.starttls(context=ssl.create_default_context())
+            if server.user:
+                smtp.login(server.user, server.password or "")
+        except Exception:
+            smtp.close()
+            raise
+        return smtp
+
+    def _close(self, server: _Server) -> None:
+        smtp = self.open.pop(server, None)
+        if smtp is not None:
+            try:
+                smtp.quit()
+            except Exception:  # noqa: BLE001 - already done with it
+                smtp.close()
+
+    def close(self) -> None:
+        for server in list(self.open):
+            self._close(server)
 
 
 def send_emails(db: Session) -> None:
     """Send waiting emails, each under its own row lock and committed right after, so two runs never send one twice.
-    A failure is tried again next round, up to MAX_EMAIL_ATTEMPTS times. One SMTP login per round."""
+    Each goes over the primary server, or the backup if that fails. An email no server took is tried again next
+    round, up to MAX_EMAIL_ATTEMPTS times; if every server is down, the round stops and no email loses a try."""
     # shortcut: a crash between the server accepting and the commit resends that one email; rare enough to accept.
     waiting = (EmailOutbox.sent_at.is_(None)) & (EmailOutbox.attempts < MAX_EMAIL_ATTEMPTS)
-    smtp = None
+    servers = _servers()
+    mailer = _Mailer(servers)
     try:
         for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
             row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
@@ -158,39 +233,33 @@ def send_emails(db: Session) -> None:
             if n is not None and not n.user.email_notifications:
                 db.delete(row)  # turned emails off after it was queued
             else:
+                # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
+                # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
+                to = (row.to_email, row.to_name, row.subject, None) if n is None else (
+                    n.user.email, n.user.full_name, n.title, n.link
+                )
                 try:
-                    # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
-                    # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
-                    if n is None:
-                        msg = _message(row.to_email, row.to_name, row.subject)
-                    else:
-                        msg = _message(n.user.email, n.user.full_name, n.title, n.link)
-                    if settings.smtp_host:
-                        smtp = smtp or _connect()
-                        smtp.send_message(msg)
+                    if servers:
+                        mailer.send(*to)
                     else:
                         # Email not set up: the bell still has it. Dropped, so setting it up later sends no backlog.
-                        log.info("Email not sent (no SMTP_HOST): %s", msg["Subject"])
+                        log.info("Email not sent (no SMTP_HOST): %s", to[2])
                     if n is None:
                         db.delete(row)  # sent: keep no address of someone who has no account
                     else:
                         row.sent_at = _now()
-                except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
-                    if _server_down(exc):
-                        # Not this email's fault: without this, a 5-minute outage would use up every waiting email's tries.
+                except Exception as exc:  # noqa: BLE001 - no server took it: keep it for the next round
+                    if mailer.all_down():
+                        # Not this email's fault: without this, an outage would use up every waiting email's tries.
                         db.rollback()
-                        log.warning("Email server unavailable, emails wait for the next round: %s", exc)
+                        log.warning("Every email server is unavailable, emails wait for the next round: %s", exc)
                         return
                     row.attempts += 1
                     row.last_error = str(exc)[:500]
                     log.warning("Email %s failed (attempt %s): %s", row.id, row.attempts, exc)
             db.commit()
     finally:
-        if smtp is not None:
-            try:
-                smtp.quit()
-            except Exception:  # noqa: BLE001 - the emails are already committed
-                pass
+        mailer.close()
 
 
 def inbox(db: Session, user: User) -> NotificationsOut:
