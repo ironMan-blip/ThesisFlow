@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ReviewStatus
 from app.models.group import Group, GroupMember, Invitation, StudentProfile
+from app.models.thesis import TITLE_CHANGE_WINDOW
 from app.models.user import Role
 from app.schemas.user import EMAIL_DOMAINS, TEST_EMAIL_DOMAINS
 from app.security import hash_password
@@ -153,6 +154,9 @@ def main():
             db.flush()
             if gname == "Smart Grid":
                 db.add(Invitation(group=group, invitee=loose["Demo Student"], invited_by=members[0]))
+                notification_service.notify(
+                    db, [loose["Demo Student"]], "Group invitation", f"{members[0].full_name} invited you to join {gname}.", "/thesis"
+                )
             if state is None:
                 continue
 
@@ -174,6 +178,8 @@ def main():
             for m in members:
                 m.thesis = thesis
             db.flush()
+            if state == "pending":  # what supervision_service sends when a group asks
+                notification_service.notify(db, [fac[sup]], "Supervision request", f"{gname} asked you to supervise their thesis.", "/theses")
             if state == "frozen":
                 members[1].restart_requested_at = now - timedelta(hours=5)
                 notification_service.restart_requested(db, members[1])
@@ -229,6 +235,11 @@ def main():
             if gname == "Fake News":
                 db.add(TitleChange(thesis_id=thesis.id, title="Detecting Fake News in Bangla and English Social Media",
                                    abstract="Extends the study to English posts and cross-lingual transfer."))
+                notification_service.notify(
+                    db, [fac[sup]], "Title change requested",
+                    f"{members[0].full_name} asked to change the title to: Detecting Fake News in Bangla and English Social Media. "
+                    f"Decide within {TITLE_CHANGE_WINDOW.days} days.", "/theses",
+                )
 
         try:
             db.commit()
