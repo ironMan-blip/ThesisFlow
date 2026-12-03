@@ -2,7 +2,7 @@
 
 A web platform for running undergraduate theses, built for CSE470 (Software Engineering) at BRAC University.
 
-ThesisFlow brings the thesis process into one place: students submit their proposals and track deadlines, faculty sign up and review work, and a single coordinator runs the course (approves sign-ups, sets phase deadlines, cancels scheduled deletions). The full requirements are in `docs/470_srs_g7.pdf`.
+ThesisFlow brings the thesis process into one place: students submit their proposals and track deadlines, faculty sign up and review work, and a single coordinator runs the course (manages accounts, sets phase deadlines, decides deletion requests). The full requirements are in `docs/470_srs_g7.pdf`.
 
 **Stack:** FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 (pgvector), React + Vite + Tailwind, all run with Docker Compose.
 
@@ -13,7 +13,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 **Roles and navigation**
 - Three roles: student, faculty, coordinator (exactly one, created from `.env`).
 - Each role sees only its own tools; the API returns the tool list.
-- Count badges on tools with waiting work (registration, deletion, restart, supervision requests).
+- Count badges on tools with waiting work (deletion, restart, supervision requests).
 - Fixed sidebar on desktop, slide-out drawer on phones.
 - Dashboard "up next" panel: waiting requests to decide, else the nearest deadline with time left.
 - Each page's rules fold away under a "How this works" toggle; on long pages, success and error messages float at the bottom of the screen and can be dismissed.
@@ -22,11 +22,11 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Sign up as student or faculty with name, email, 8-digit ID number and password (faculty also give unique initials). Students must use a `@g.bracu.ac.bd` email, faculty a `@bracu.ac.bd` one.
 - Strong password rules; case-insensitive unique email; unique ID number.
 - Log in with ID number + password; session in an HttpOnly cookie (24 h default), CSRF-guarded by an `X-ThesisFlow` header; login and sign-up refuse cross-site requests.
-- Every sign-up verifies its email with a 6-digit code first; only then does it reach the coordinator, who approves or rejects it. Unapproved accounts cannot log in.
+- Every sign-up verifies its email with a 6-digit code; the right code approves the account at once and logs in. Unverified sign-ups cannot log in.
 - Unverified sign-ups lapse after 30 min, undecided ones 48 h after verifying (and are told by email); either way the same email can register again.
 - Fake mail for testing: `.test` addresses (all seed accounts, and sign-ups at `@g.bracu.test` / `@bracu.test`) get their mail in a fake inbox, Mailpit at http://localhost:8025, never a real one.
-- Every delete (an account or a proposal version) needs a written reason and the coordinator's approval. The delete then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it.
-- Coordinator **Accounts** page: list, filter by role, search by ID prefix, schedule an account for deletion (with a reason).
+- A delete the owner asks for (an account or a proposal version) needs a written reason and the coordinator's approval. It then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it. The coordinator's own account deletes run at once.
+- Coordinator **Accounts** page: list, filter by role, search by ID prefix, delete an account at once (with a reason, emailed to the owner).
 - Deleting a user keeps their thesis, proposal versions and PDFs as an archive.
 - The coordinator, and faculty who accepted a group whose thesis isn't completed or dropped, cannot be deleted.
 
@@ -162,9 +162,9 @@ There are three roles. Each one sees only its own tools in the navigation and on
 |------|-------|
 | Student | Thesis group, Proposal, Proposal review, Deadlines, Account |
 | Faculty | Theses, Proposal review, Deadlines, Account |
-| Coordinator | Deadlines, Accounts, Registration requests, Deletion requests, Restart requests |
+| Coordinator | Deadlines, Accounts, Deletion requests, Restart requests |
 
-Tools with waiting work (registration, deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
+Tools with waiting work (deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
 
 Supervisor and panel member are not account roles. A supervisor is a faculty user linked to a thesis group; panel members will be linked to a defense.
 
@@ -178,29 +178,26 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Login sets the JWT (valid 24 hours by default) as an HttpOnly, `SameSite=Strict` cookie (`tf_session`, path `/api`), so page scripts can't read it. The response body also carries the token for Swagger and API clients, which send it as `Authorization: Bearer`. Writes signed only by the cookie must carry `X-ThesisFlow: 1`, a header another site can't add (CSRF); without it they get a 403. Login and sign-up run before any session exists, so they refuse requests a browser marks as sent from another site (`Sec-Fetch-Site`); API clients send no such header and pass.
 - **Coordinator account:** there is exactly one. It is created from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_ID_NUMBER` / `ADMIN_PASSWORD` when the backend starts, and its password is reset to `ADMIN_PASSWORD` if it changed. Changing `ADMIN_ID_NUMBER` or `ADMIN_EMAIL` updates that same account; it never adds a second one.
 
-### 2. Registration approval
+### 2. Registration and email verification
 
 - Every new account (student or faculty) starts **unapproved** and cannot log in.
-- **Email verification:** registering emails a 6-digit code, and the page asks for it (`POST /api/auth/verify-email` with the ID number, password and code). Only a verified sign-up goes to the coordinator, so nobody can apply with someone else's address, and rejection emails only go to addresses that were proven. The code works until the sign-up lapses, **30 minutes** after registering; **Send a new code** (`POST /api/auth/verify-email/resend`) replaces it, at most once a minute. After **10 wrong codes** in all, the sign-up waits out its 30 minutes. Both calls need the password and count toward the login limits, so they can't be used to guess it. Only a keyed hash of the latest code is stored, and the code email is sent at once and dropped from the outbox once sent.
-- Login with the right password shows what is next: verify your email (the page opens the code form), "waiting for coordinator approval", or that the request lapsed (register again).
-- Registering with an ID number or email that is taken or still waiting gives one shared message, so sign-up can't reveal who has an account. The real applicant learns the status by logging in.
-- The coordinator sees all waiting sign-ups under **Registration requests** and approves or rejects each one.
-- Rejecting deletes the request, so that email can register again.
-- Registering again with the same email while the request is still waiting is refused. If it wasn't verified within 30 minutes, or the coordinator has not decided within **48 hours** of verifying, a new sign-up replaces the old request. A background job also removes lapsed requests within 5 minutes, emailing the verified ones that the coordinator didn't decide in time, so no name, address or password hash is kept of someone without an account.
+- **Email verification:** registering emails a 6-digit code, and the page asks for it (`POST /api/auth/verify-email` with the ID number, password and code). The right code **approves the account at once** and the page logs straight in; there is no coordinator step. The code works until the sign-up lapses, **30 minutes** after registering; **Send a new code** (`POST /api/auth/verify-email/resend`) replaces it, at most once a minute. After **10 wrong codes** in all, the sign-up waits out its 30 minutes. Both calls need the password and count toward the login limits, so they can't be used to guess it. Only a keyed hash of the latest code is stored, and the code email is sent at once and dropped from the outbox once sent.
+- Login with the right password before verifying opens the code form, or says the sign-up lapsed (register again).
+- Registering with an ID number or email that is taken or still waiting for its code gives one shared message, so sign-up can't reveal who has an account. The real applicant learns the status by logging in.
+- A sign-up not verified within 30 minutes lapses: a new sign-up replaces it, and a background job removes it within 5 minutes, so no name, address or password hash is kept of someone without an account.
 
 ### 3. Account deletion
 
-- Students and faculty can ask to delete their account under **Account**, and must write a reason (20 to 2000 characters) in a paragraph box. The coordinator can also schedule any account for deletion from **Accounts**, with a reason too.
-- Nothing is deleted straight away. The coordinator approves or rejects the request under **Deletion requests**. Approving starts a **7-day** wait, and the deletion runs when it ends. The account keeps working until then and shows the date and the reason. A coordinator-scheduled deletion counts as approved, so its 7 days start at once.
-- **Only the coordinator** can reject a request or cancel an approved deletion within the 7 days (the page lists every request, who asked, the reason and the date). The person who asked cannot take it back. 7 days passing without approval does nothing.
+- Students and faculty can ask to delete their account under **Account**, and must write a reason (20 to 2000 characters) in a paragraph box. The coordinator can also delete any account directly from **Accounts** (see 4).
+- Nothing is deleted straight away. The coordinator approves or rejects the request under **Deletion requests**. Approving starts a **7-day** wait, and the deletion runs when it ends. The account keeps working until then and shows the date and the reason.
+- **Only the coordinator** can reject a request or cancel an approved deletion within the 7 days (the page lists every request, the reason and the date). The person who asked cannot take it back. 7 days passing without approval does nothing.
 - A background job in the backend (`app.main`, every 5 minutes) runs deletions whose 7 days are over. It deletes the user. Their thesis, all its proposal versions and the PDF files are kept as an archive. If the account became undeletable during the wait (a faculty member took on a thesis), the deletion is dropped and the account kept.
 - The coordinator account cannot be deleted. Neither can a faculty member who accepted a group, as supervisor or co-supervisor, until each such thesis is completed or dropped: not by them, not by the coordinator. Requests they haven't accepted don't keep them: when the deletion runs, group requests to them are dropped and co-supervisor invites withdrawn. While their deletion is approved nobody can pick them and they can't accept groups.
 
 ### 4. Account management (coordinator)
 
 - **Accounts** lists every approved student and faculty account, with Students / Faculty tabs and a search by ID number prefix. Waiting sign-ups and the coordinator account are not listed.
-- The coordinator can schedule any listed account for deletion, with a reason and the same 7-day wait and rules: theses and versions are kept. The coordinator can cancel it any time before it runs.
-- The account owner then sees an extra message at the top of every page: the deletion date, the reason, and that they should contact the coordinator (with the coordinator's email) within the 7 days if there is a problem. It stays until the deletion runs or is cancelled.
+- The coordinator can delete any listed account, with a reason. It runs **at once** (no 7-day wait), even if the owner's own request is waiting, under the same rules: the coordinator account and faculty with a live accepted thesis can't be deleted, and theses and versions are kept. The owner is emailed the reason.
 
 ### 5. Deadlines (phases P1, P2, P3)
 
@@ -316,7 +313,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 | Table | What it holds |
 |-------|---------------|
-| `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`, `deletion_requested_by_id`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
+| `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
 | `theses` | A thesis group: `student_id`, `supervisor_id`, `co_supervisor_id`, `co_supervisor_accepted` (by them), `co_supervisor_approved` (by the supervisor), `status`, `deferrals`, `defer_pending`, `p1_registered`. `code` is the thesis ID shown to users: `T` + 8 random digits (unique), issued at P1 registration. |
 | `proposals` | One per thesis, made on its first upload. |
 | `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, uploader, time, and the supervisor's review: `review_status` (`pending`, `approved`, `changes_requested`, `rejected`), `review_note`, `reviewed_at`. |
@@ -339,7 +336,7 @@ Thesis status: `pending` (waiting for the supervisor) → `formed` (accepted, no
 
 ### A student's path, step by step
 
-1. Registers, waits for coordinator approval, logs in. Starts at **P1**.
+1. Registers, enters the emailed code, and is logged in. Starts at **P1**.
 2. On **Thesis group**, picks a supervisor, who accepts on **Theses** → thesis is `active`, gets `Txxxxxxxx`. Optionally adds a co-supervisor afterwards (both they and the supervisor accept).
 3. In the first week of the semester, clicks **Register for P1**.
 4. The coordinator sets the P1 deadline on **Deadlines**. The student uploads on **Proposal** before grace ends.
@@ -404,7 +401,7 @@ backend/app/
 backend/alembic/versions/   DB migrations
 backend/tests/              pytest
 frontend/src/
-  pages/        View: one file per page (RequestsPage = registration + deletion + restart requests, AccountsPage = coordinator account list)
+  pages/        View: one file per page (RequestsPage = deletion + restart requests, AccountsPage = coordinator account list)
   components/   View: Layout (auth guard + sidebar nav, drawer on phones), ui.jsx (Icon/ICONS, Logo, PageHeader,
                 Skeleton, Alerts, Avatar, Person, EmptyState, CountBadge)
   api/client.js fetch wrapper (sends the session cookie + `X-ThesisFlow` header)
@@ -428,8 +425,7 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/auth/me/deletion-request` (`{reason}`) | student, faculty |
 | GET | `/api/auth/me/counts` (pending-request badges per tool) | logged in |
 | GET | `/api/auth/accounts` (`?role=&id_prefix=` filters) | coordinator |
-| POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: approved at once, runs in 7 days) | coordinator |
-| GET / POST / DELETE | `/api/auth/registration-requests[/{id}[/approve]]` | coordinator |
+| POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: deletes at once, emails the owner) | coordinator |
 | GET / POST / DELETE | `/api/auth/deletion-requests[/{id}[/approve]]` (list, approve, reject or cancel) | coordinator |
 | POST | `/api/auth/me/restart-request` | frozen student |
 | GET / POST / DELETE | `/api/auth/restart-requests[/{id}[/approve]]` | coordinator |

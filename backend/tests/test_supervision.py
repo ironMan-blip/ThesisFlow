@@ -5,7 +5,7 @@ from sqlalchemy import update
 from app.models.supervision import REPLY_DAYS, REPLY_WINDOW, RequestState, SupervisionSettings, SupervisorRequest
 from app.models.user import Role
 from app.services import supervision_service
-from tests.helpers import REASON, auth, form_group, make_group, me, run_deletions_due
+from tests.helpers import REASON, auth, form_group, make_group, me
 
 
 def fac(client, db, name):
@@ -248,8 +248,7 @@ def test_a_supervisor_leaving_passes_their_groups_on(client, db):
     s1, s2 = auth(client, db, "s1@x.com"), auth(client, db, "s2@x.com")
     t1 = request(client, db, s1, a, b).json()["thesis"]["id"]  # a second choice exists
     t2 = request(client, db, s2, a).json()["thesis"]["id"]  # a single choice
-    assert client.post(f"/api/auth/accounts/{pid(client, a)}/deletion", headers=coord, json=REASON).status_code == 200
-    assert run_deletions_due(db) == 1
+    assert client.post(f"/api/auth/accounts/{pid(client, a)}/deletion", headers=coord, json=REASON).status_code == 204
 
     assert mine(client, s1)["thesis"]["supervisor"]["id"] == pid(client, b)
     assert states(client, s1) == [(1, "skipped", "unavailable"), (2, "asked", "")]  # the choice stays in the history

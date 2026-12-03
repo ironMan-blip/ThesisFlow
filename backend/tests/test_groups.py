@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.models.group import MAX_MEMBERS, Invitation
 from app.models.user import Role
-from tests.helpers import REASON, auth, me, run_deletions_due
+from tests.helpers import REASON, auth, me
 
 
 def sid(client, h):
@@ -161,8 +161,7 @@ def test_deleting_a_member_or_the_leader_keeps_the_group_working(client, db):
     create(client, a)
     join(client, a, b)
     join(client, a, c)
-    assert client.post(f"/api/auth/accounts/{sid(client, a)}/deletion", headers=coord, json=REASON).status_code == 200
-    run_deletions_due(db)
+    assert client.post(f"/api/auth/accounts/{sid(client, a)}/deletion", headers=coord, json=REASON).status_code == 204
     state = mine(client, b)
     assert state["group"]["leader"]["id"] == sid(client, b)
     assert sorted(m["id"] for m in state["group"]["members"]) == sorted([sid(client, b), sid(client, c)])

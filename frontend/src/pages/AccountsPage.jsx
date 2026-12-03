@@ -7,13 +7,13 @@ import { useAction } from "../useAction";
 
 const TABS = { student: "students", faculty: "faculty" }; // role -> tab label
 
-// Coordinator's list of every approved student and faculty account; any of them can be scheduled for deletion.
+// Coordinator's list of every approved student and faculty account; any of them can be deleted at once.
 export default function AccountsPage() {
   const { user } = useOutletContext();
   const [accounts, setAccounts] = useState(null);
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState(null); // account whose deletion reason is being written
-  const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the account id being scheduled
+  const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the account id being deleted
 
   const [role, setRole] = useState("student");
   const tab = TABS[role];
@@ -33,21 +33,21 @@ export default function AccountsPage() {
     };
   }, [role, query, setError]);
 
-  const schedule = (reason) => {
+  const remove = (reason) => {
     const a = deleting;
     run(a.id, async () => {
-      const updated = await api(`/auth/accounts/${a.id}/deletion`, { method: "POST", body: { reason } });
-      setAccounts((as) => as.map((x) => (x.id === a.id ? updated : x)));
+      await api(`/auth/accounts/${a.id}/deletion`, { method: "POST", body: { reason } });
+      setAccounts((as) => as.filter((x) => x.id !== a.id));
       setDeleting(null);
-      return `${a.full_name}'s account will be deleted on ${when(updated.deletion_executes_at)}. You can cancel it under Deletion requests until then.`;
+      return `${a.full_name}'s account was deleted. They were emailed your reason.`;
     });
   };
 
   return (
     <div className="space-y-8">
       <PageHeader title="Accounts" intro="Every approved account. Filter by role or search by ID." help={[
-        "Deleting an account needs a written reason.",
-        `The deletion runs ${user.deletion_days} days later. Until then you can cancel it under Deletion requests.`,
+        "Deleting an account needs a written reason, which is emailed to the account owner.",
+        "The deletion runs at once and can't be undone.",
         "The account's thesis and proposal versions are kept as an archive.",
       ]} />
 
@@ -81,11 +81,11 @@ export default function AccountsPage() {
             {accounts.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 transition hover:bg-zinc-50/60 sm:px-6">
                 <Person user={a}>
-                  {a.deletion_pending && <> · <span className="font-medium text-amber-700">deletes on {when(a.deletion_executes_at)}</span></>}
+                  {a.deletion_pending && <> · <span className="font-medium text-amber-700">
+                    {a.deletion_executes_at ? `deletes on ${when(a.deletion_executes_at)}` : "asked to be deleted"}
+                  </span></>}
                 </Person>
-                {!a.deletion_pending && (
-                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className={QUIET_DANGER}>Delete</button>
-                )}
+                <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className={QUIET_DANGER}>Delete</button>
               </li>
             ))}
           </ul>
@@ -97,11 +97,11 @@ export default function AccountsPage() {
         )}
       </section>
 
-      <ReasonDialog open={!!deleting} title={`Delete ${deleting?.full_name}'s account?`} confirm="Schedule deletion"
+      <ReasonDialog open={!!deleting} title={`Delete ${deleting?.full_name}'s account?`} confirm="Delete account"
         busy={busy === deleting?.id} error={error} min={user.min_reason_chars} max={user.max_reason_chars}
-        onCancel={() => setDeleting(null)} onSubmit={schedule}>
-        The account is deleted {user.deletion_days} days from now, and can't be recovered after that. Until then it stays
-        usable, and you can cancel the deletion. The reason is shown to the account owner.
+        onCancel={() => setDeleting(null)} onSubmit={remove}>
+        <strong className="text-red-800">The account is deleted right away and can't be recovered.</strong> The owner is
+        emailed your reason.
       </ReasonDialog>
     </div>
   );

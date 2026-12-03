@@ -192,31 +192,19 @@ def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
 
 
 def test_account_events_reach_the_user(client, db, monkeypatch):
-    # Sign-up decisions and deletion steps (F1-F3) alert the account owner; a pending user can only be reached by email.
+    # The sign-up code and deletion steps (F1-F3) reach the account owner; a deleted or pending user only by email.
     sent = fake_smtp(monkeypatch)
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     body = {"email": "a@g.bracu.ac.bd", "id_number": "22222222", "full_name": "A", "password": "Password123", "role": "student"}
 
     verify = {"id_number": "22222222", "password": "Password123", "code": CODE}
 
-    uid = client.post("/api/auth/register", json=body).json()["id"]
+    client.post("/api/auth/register", json=body)
     notification_service.send_emails(db)
     assert [(to(m), m["Subject"]) for m in sent] == [("a@g.bracu.ac.bd", f"Your ThesisFlow verification code: {CODE}")]
     assert f"Your ThesisFlow verification code is {CODE}." in sent[0].get_body(("plain",)).get_content()
-    assert client.post("/api/auth/verify-email", json=verify).status_code == 200
-    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
-    notification_service.send_emails(db)
-    assert [(to(m), m["Subject"]) for m in sent[1:]] == [("a@g.bracu.ac.bd", "Your ThesisFlow sign-up was not approved")]
-    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so no address (or code) of a non-user is kept
-
-    uid = client.post("/api/auth/register", json=body).json()["id"]
-    client.post("/api/auth/verify-email", json=verify)
-    client.post(f"/api/auth/registration-requests/{uid}/approve", headers=coord)
-    notification_service.send_emails(db)
-    assert sent[-1]["Subject"] == "Your ThesisFlow account is approved"
-    # Both forms link to the alert's own page in the app.
-    text, html = (sent[-1].get_body((kind,)).get_content() for kind in ("plain", "html"))
-    assert text.strip().endswith(f"{settings.app_url}/") and f'href="{settings.app_url}/"' in html
+    assert client.post("/api/auth/verify-email", json=verify).json()["approved"] is True  # no coordinator step
+    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so the code isn't kept
 
     h = auth(client, db, "s@x.com")
     sid = me(client, h)["id"]
@@ -225,13 +213,24 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
     client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
     client.post(f"/api/auth/deletion-requests/{sid}/approve", headers=coord)
     client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
-    client.post(f"/api/auth/accounts/{sid}/deletion", headers=coord, json=helpers.REASON)
     assert _titles(client, h) == [
-        "The coordinator scheduled your account for deletion",
         "Your account deletion was cancelled",
         "Your account deletion was approved",
         "Your account deletion request was rejected",
     ]
+    sent.clear()
+    notification_service.send_emails(db)
+    approved = next(m for m in sent if m["Subject"] == "Your account deletion was approved")
+    # Both forms link to the alert's own page in the app.
+    text, html = (approved.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    assert text.strip().endswith(f"{settings.app_url}/account") and f'href="{settings.app_url}/account"' in html
+
+    # The coordinator's own delete runs at once; the owner gets the reason by email.
+    assert client.post(f"/api/auth/accounts/{sid}/deletion", headers=coord, json=helpers.REASON).status_code == 204
+    sent.clear()
+    notification_service.send_emails(db)
+    assert [(to(m), m["Subject"]) for m in sent] == [("s@x.com", "Your ThesisFlow account was deleted")]
+    assert helpers.REASON["reason"] in sent[0].get_body(("plain",)).get_content()
     # The user's own request alerts nobody but the coordinator's badge.
     assert _inbox(client, coord)["items"] == []
 

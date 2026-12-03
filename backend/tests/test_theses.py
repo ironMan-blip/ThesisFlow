@@ -439,21 +439,21 @@ def test_faculty_who_accepted_a_group_are_kept_until_its_thesis_ends(client, db)
     ask_delete = lambda h: client.post("/api/auth/me/deletion-request", headers=h, json=REASON).status_code
 
     ask(client, db, s, sup)
-    assert schedule(sup) == 200  # a request they haven't accepted doesn't keep them
+    assert ask_delete(sup) == 200  # a request they haven't accepted doesn't keep them
     assert unschedule(sup) == 200
     tid = mine(client, s)["thesis"]["id"]
     assert answer(client, sup, tid) == 204
     assert ask_delete(sup) == schedule(sup) == 409  # not by themselves, not by the coordinator
 
     add_co(client, s, co)
-    assert schedule(co) == 200  # only invited
+    assert ask_delete(co) == 200  # only invited
     assert unschedule(co) == 200
     assert answer(client, co, tid) == 204
     assert ask_delete(co) == schedule(co) == 409  # accepted, even before the supervisor agrees
 
     db.get(Thesis, tid).status = ThesisStatus.completed  # passed
     db.flush()
-    assert ask_delete(co) == 200 and schedule(sup) == 200
+    assert ask_delete(co) == 200 and schedule(sup) == 204  # the coordinator's delete runs at once
 
 
 def test_a_deletion_drops_requests_not_yet_accepted(client, db):
@@ -464,7 +464,8 @@ def test_a_deletion_drops_requests_not_yet_accepted(client, db):
     form_group(client, db, s2, sup2)
     add_co(client, s2, f)
     fid = me(client, f)["id"]
-    assert client.post(f"/api/auth/accounts/{fid}/deletion", headers=coord, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=f, json=REASON).status_code == 200
+    assert client.post(f"/api/auth/deletion-requests/{fid}/approve", headers=coord).status_code == 200
 
     s3 = auth(client, db, "s3@x.com")
     assert fid not in [p["id"] for p in mine(client, s3)["faculty_choices"]]

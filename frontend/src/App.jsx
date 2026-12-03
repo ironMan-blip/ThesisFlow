@@ -9,7 +9,7 @@ import NotFoundPage from "./pages/NotFoundPage";
 import NoveltyAlertsPage from "./pages/NoveltyAlertsPage";
 import ProposalPage from "./pages/ProposalPage";
 import ReviewPage from "./pages/ReviewPage";
-import { DeletionRequestsPage, RegistrationRequestsPage, RestartRequestsPage } from "./pages/RequestsPage";
+import { DeletionRequestsPage, RestartRequestsPage } from "./pages/RequestsPage";
 import ThesesPage from "./pages/ThesesPage";
 import ThesisPage from "./pages/ThesisPage";
 import AllocationPage from "./pages/AllocationPage";
@@ -38,7 +38,6 @@ export default function App() {
         <Route path="/expense-budget" element={<ExpenseBudgetPage />} />
         <Route path="/deadlines" element={<DeadlinePage />} />
         <Route path="/accounts" element={<AccountsPage />} />
-        <Route path="/registration-requests" element={<RegistrationRequestsPage />} />
         <Route path="/deletion-requests" element={<DeletionRequestsPage />} />
         <Route path="/restart-requests" element={<RestartRequestsPage />} />
         <Route path="/account" element={<AccountPage />} />

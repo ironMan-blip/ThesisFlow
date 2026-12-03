@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, require_roles
 from app.models.user import Role, User
-from app.schemas.user import DeletionReasonIn, DeletionRequestOut, RegistrationRequestOut, RestartRequestOut, UserOut
+from app.schemas.user import DeletionReasonIn, DeletionRequestOut, RestartRequestOut, UserOut
 from app.services import account_service, progress_service
 
 # Same /api/auth prefix as auth_controller, so existing URLs keep working.
@@ -17,23 +17,6 @@ coordinator = require_roles(Role.coordinator)
 @router.post("/me/deletion-request", response_model=UserOut)
 def request_deletion(data: DeletionReasonIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return account_service.request_deletion(db, user, data.reason)
-
-
-@router.get("/registration-requests", response_model=list[RegistrationRequestOut], dependencies=[Depends(coordinator)])
-def registration_requests(db: Session = Depends(get_db)):
-    return account_service.pending_registrations(db)
-
-
-@router.post("/registration-requests/{user_id}/approve", response_model=UserOut, dependencies=[Depends(coordinator)])
-def approve(user_id: int, db: Session = Depends(get_db)):
-    return account_service.approve_registration(db, user_id)
-
-
-@router.delete(
-    "/registration-requests/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(coordinator)]
-)
-def reject(user_id: int, db: Session = Depends(get_db)):
-    account_service.reject_registration(db, user_id)
 
 
 @router.get("/deletion-requests", response_model=list[DeletionRequestOut], dependencies=[Depends(coordinator)])
@@ -83,8 +66,7 @@ def accounts(role: Literal[Role.student, Role.faculty] | None = None, id_prefix:
     return account_service.list_accounts(db, role, id_prefix.strip())
 
 
-@router.post("/accounts/{user_id}/deletion", response_model=UserOut)
-def schedule_deletion(
-    user_id: int, data: DeletionReasonIn, user: User = Depends(coordinator), db: Session = Depends(get_db)
-):
-    return account_service.schedule_deletion(db, user, user_id, data.reason)
+# Deletes at once (no wait) and emails the owner the reason. POST, since it carries the reason in its body.
+@router.post("/accounts/{user_id}/deletion", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(coordinator)])
+def delete_account(user_id: int, data: DeletionReasonIn, db: Session = Depends(get_db)):
+    account_service.delete_account(db, user_id, data.reason)

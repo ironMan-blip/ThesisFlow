@@ -1,4 +1,4 @@
-"""Sign-up email verification: a code by email, and only verified sign-ups reach the coordinator. Plus fake mail for
+"""Sign-up email verification: a code by email, and the right code approves the account. Plus fake mail for
 testing: .test addresses only ever reach the mail catcher."""
 import smtplib
 
@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.models.notification import EmailOutbox
-from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, REVIEW_WINDOW, VERIFY_WINDOW, Role, User
+from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, VERIFY_WINDOW, Role, User
 from app.services import account_service, auth_service, notification_service
 from tests.conftest import CODE
 from tests.helpers import auth
@@ -51,7 +51,8 @@ def test_a_new_code_replaces_the_old_one_after_a_wait(client, db, monkeypatch):
     assert client.post("/api/auth/verify-email/resend", json=CREDS).status_code == 204
     assert verify(client).status_code == 400  # the first code no longer works
     res = verify(client, code="654321")
-    assert res.status_code == 200 and res.json()["approved"] is False
+    assert res.status_code == 200 and res.json()["approved"] is True  # the code approves the account
+    assert client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"}).status_code == 200
     assert verify(client, code="654321").status_code == 409  # already verified
     assert client.post("/api/auth/verify-email/resend", json=CREDS).status_code == 409
 
@@ -67,23 +68,17 @@ def test_an_unverified_sign_up_lapses_after_the_verify_window(client, db):
     assert register(client).status_code == 201 and db.get(User, uid) is None
 
 
-def test_lapsed_sign_ups_are_removed_and_verified_ones_told(client, db):
-    def signup(n, verified):
-        u = auth_service.create_user(db, f"s{n}@g.bracu.ac.bd", f"3333333{n}", "S", "Password123", Role.student, approved=False)
-        u.email_verified_at = u.created_at if verified else None
-        return u
+def test_lapsed_sign_ups_are_removed_without_email(client, db):
+    def signup(n):
+        return auth_service.create_user(db, f"s{n}@g.bracu.ac.bd", f"3333333{n}", "S", "Password123", Role.student, approved=False)
 
-    live, live_verified, unverified, undecided = signup(1, False), signup(2, True), signup(3, False), signup(4, True)
-    unverified.created_at -= VERIFY_WINDOW
-    undecided.email_verified_at -= REVIEW_WINDOW
+    live, lapsed = signup(1), signup(2)
+    lapsed.created_at -= VERIFY_WINDOW
     db.flush()
-    assert account_service.purge_lapsed_signups(db) == 2
-    left = set(db.scalars(select(User.id_number).where(User.approved.is_(False))))
-    assert left == {live.id_number, live_verified.id_number}
-    # Only the verified one is emailed: an unverified address may belong to someone who never signed up.
-    assert [(r.to_email, r.subject) for r in db.scalars(select(EmailOutbox))] == [
-        ("s4@g.bracu.ac.bd", account_service.EXPIRED_SIGNUP)
-    ]
+    assert account_service.purge_lapsed_signups(db) == 1
+    assert set(db.scalars(select(User.id_number).where(User.approved.is_(False)))) == {live.id_number}
+    # No email: an unverified address may belong to someone who never signed up.
+    assert db.scalars(select(EmailOutbox)).all() == []
 
 
 def test_a_direct_email_no_server_took_is_dropped(client, db, monkeypatch):

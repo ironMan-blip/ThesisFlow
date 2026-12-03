@@ -42,12 +42,8 @@ export const TOOLS = {
     icon: <><circle cx="12" cy="12" r="9" /><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v1.5M12 16v1.5" /></>,
   },
   accounts: {
-    to: "/accounts", title: "Accounts", text: "View every account and schedule one for deletion if needed.",
+    to: "/accounts", title: "Accounts", text: "View every account and delete one if needed.",
     icon: <><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></>,
-  },
-  registration_requests: {
-    to: "/registration-requests", title: "Registration requests", text: "Approve or reject students and faculty who registered.",
-    icon: <><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4" /></>,
   },
   deletion_requests: {
     to: "/deletion-requests", title: "Deletion requests", text: "Account deletion requests with reasons: approve, reject, or cancel within 7 days.",

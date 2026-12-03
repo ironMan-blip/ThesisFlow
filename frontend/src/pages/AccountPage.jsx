@@ -52,12 +52,9 @@ export default function AccountPage() {
             <p className="font-medium">
               {me.deletion_state === "requested"
                 ? "Deletion requested. Waiting for the coordinator to decide."
-                : `${me.deletion_state === "scheduled" ? "The coordinator scheduled your account for deletion" : "Approved: your account will be deleted"} on ${when(me.deletion_executes_at)}.`}
+                : `Approved: your account will be deleted on ${when(me.deletion_executes_at)}.`}
             </p>
             <p>Only the coordinator can {me.deletion_state === "requested" ? "reject it" : "cancel it before then"}.</p>
-            {me.coordinator_contact && (
-              <p>If you have a problem with it, contact the coordinator at <a href={`mailto:${me.coordinator_contact}`} className="font-medium underline">{me.coordinator_contact}</a> before then.</p>
-            )}
             <p className="whitespace-pre-line text-amber-800">Reason: {me.deletion_reason}</p>
           </div>
         ) : (

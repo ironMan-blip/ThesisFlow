@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.config import settings
 from app.models.milestone import Phase
-from app.models.user import DELETION_DAYS, REVIEW_HOURS, VERIFY_MINUTES, Role
+from app.models.user import DELETION_DAYS, VERIFY_MINUTES, Role
 from app.passwords import MAX_PASSWORD, MIN_PASSWORD, PASSWORD_HINT, check_strength
 
 
@@ -46,7 +46,6 @@ class SignupOptionsOut(BaseModel):
     max_password: int = MAX_PASSWORD
     password_hint: str = PASSWORD_HINT
     max_initials: int = MAX_INITIALS
-    review_hours: int = REVIEW_HOURS
 
 
 class DeletionReasonIn(BaseModel):
@@ -143,36 +142,21 @@ class UserOut(BaseModel):
     deletion_pending: bool
     phase: Phase | None  # students only
     restart_pending: bool
-    review_hours: int = REVIEW_HOURS  # coordinator's decision window, for page text
     # The account's own scheduled deletion, if any, and the limits every delete form uses.
     deletion_executes_at: datetime | None  # None until the coordinator approves
     deletion_reason: str | None
-    deletion_by_coordinator: bool
     deletion_days: int = DELETION_DAYS
     min_reason_chars: int = MIN_REASON_CHARS
     max_reason_chars: int = MAX_REASON_CHARS
 
-    # The owner's own deletion, as the Account page words it: asked and waiting, approved by the coordinator,
-    # or scheduled by the coordinator unasked. None with no deletion pending.
+    # The owner's own deletion, as the Account page words it: asked and waiting, or approved by the coordinator.
+    # None with no deletion pending.
     @computed_field
     @property
-    def deletion_state(self) -> Literal["requested", "approved", "scheduled"] | None:
+    def deletion_state(self) -> Literal["requested", "approved"] | None:
         if not self.deletion_pending:
             return None
-        if self.deletion_executes_at is None:
-            return "requested"
-        return "scheduled" if self.deletion_by_coordinator else "approved"
-
-    @computed_field
-    @property
-    def coordinator_contact(self) -> str | None:
-        # Only with a deletion the coordinator scheduled: the owner is told to contact them before it runs.
-        return settings.admin_email if self.deletion_by_coordinator else None
-
-
-class RegistrationRequestOut(UserOut):
-    created_at: datetime
-    email_verified_at: datetime  # the coordinator's review window starts here
+        return "requested" if self.deletion_executes_at is None else "approved"
 
 
 class VerifyEmailIn(BaseModel):

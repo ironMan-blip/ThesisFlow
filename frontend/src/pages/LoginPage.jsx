@@ -45,17 +45,15 @@ export default function LoginPage() {
   const submit = (e) => {
     e.preventDefault();
     run("submit", async () => {
-      // Every sign-up verifies its email, then waits for coordinator approval, so registering never logs in.
+      // Every sign-up verifies its email first; the right code approves the account and logs in.
       if (registering) {
         await api("/auth/register", { method: "POST", body: { email, id_number: idNumber, password, full_name: fullName, role, initials } });
         setMode("verify");
-        return `We emailed a 6-digit code to ${email}. Enter it within ${options.verify_minutes} minutes to send your request to the coordinator.`;
+        return `We emailed a 6-digit code to ${email}. Enter it within ${options.verify_minutes} minutes to activate your account.`;
       }
       if (verifying) {
-        const me = await api("/auth/verify-email", { method: "POST", body: { id_number: idNumber, password, code } });
-        setMode("login");
+        await api("/auth/verify-email", { method: "POST", body: { id_number: idNumber, password, code } });
         setCode("");
-        return `Email verified. The coordinator will review your account within ${me.review_hours} hours. You can log in once it is approved.`;
       }
       try {
         await login(idNumber, password);
@@ -87,7 +85,7 @@ export default function LoginPage() {
             {[
               "Upload proposal versions and keep every past draft.",
               "See P1, P2 and P3 deadlines with live countdowns.",
-              "Coordinators approve accounts and manage deadlines in one place.",
+              "Coordinators manage accounts and deadlines in one place.",
             ].map((t) => (
               <li key={t} className="flex gap-3">
                 <Icon className="size-5 text-teal-300">{ICONS.check}</Icon>{t}
@@ -121,7 +119,7 @@ export default function LoginPage() {
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-zinc-500">
-                  We email you a code to verify your address. Then the coordinator approves your account within {options.review_hours} hours, and you can log in.
+                  We email you a code to verify your address. Enter it and your account is ready.
                 </p>
               </fieldset>
               <label className="fieldset">

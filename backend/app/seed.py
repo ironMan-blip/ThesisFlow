@@ -9,7 +9,7 @@ http://localhost:8025. Run again on a database seeded before this, it moves thos
 
 Seeds: 5 faculty; thesis groups in every state (pending, formed, active with uploads and meetings, co-supervised,
 P2, frozen), with proposal review (a decided older version and open comment threads); a ready group with no thesis; a 2-member group inviting the demo student; loose students with
-teammate-finder profiles; one sign-up awaiting approval, one deletion request, one restart request, one title change.
+teammate-finder profiles; one deletion request, one restart request, one title change.
 """
 
 import uuid
@@ -144,8 +144,6 @@ def main():
                                   bio=f"Hi, I'm {name.split()[0]}. Looking for a thesis group."))
         loose["Tanjim Rahman"].deletion_requested_at = now - timedelta(hours=3)
         loose["Tanjim Rahman"].deletion_reason = "I am transferring to another university next semester."
-        loose["Tanjim Rahman"].deletion_requested_by_id = loose["Tanjim Rahman"].id
-        user("Zahid Hasan", approved=False)  # waits in registration requests
 
         for gname, state, sup, co, n_versions, title, names in GROUPS:
             members = [user(n) for n in names]

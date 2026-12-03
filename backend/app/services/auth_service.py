@@ -10,14 +10,14 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit
 from app.config import settings
-from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, REVIEW_HOURS, VERIFY_MINUTES, Role, User
+from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, VERIFY_MINUTES, Role, User
 from app.schemas.user import MAX_PASSWORD, UserCreate
 from app.security import create_access_token, hash_password, verify_password
 from app.services import notification_service
 
 _DUMMY_HASH = hash_password("timing-equaliser")
 # Same text for every clash, so sign-up can't reveal which IDs or emails have accounts. Someone who really applied
-# logs in with their password: login (which needs that password) then says whether the request is waiting or expired.
+# logs in with their password: login (which needs that password) then says whether the code is still awaited or expired.
 REGISTER_TAKEN = (
     "This ID number, email or initials can't be registered. If you already applied, log in with your password to see "
     "your request's status. If you didn't, contact the coordinator"
@@ -42,8 +42,8 @@ def _send_code(db: Session, user: User, now: datetime) -> None:
     user.verification_code_hash, user.verification_sent_at = _code_hash(user, code), now
     notification_service.email_without_account(
         db, user.email, user.full_name, f"{CODE_SUBJECT}: {code}",
-        f"Your ThesisFlow verification code is {code}. Enter it on the sign-up page to send your request to the "
-        f"coordinator. It works until {notification_service.dhaka(user.request_expires_at)}.\n\n"
+        f"Your ThesisFlow verification code is {code}. Enter it on the sign-up page to activate your account. "
+        f"It works until {notification_service.dhaka(user.request_expires_at)}.\n\n"
         "If you didn't sign up for ThesisFlow, ignore this email: without the code nobody can use your address.",
     )
     db.commit()
@@ -95,11 +95,10 @@ def create_user(
 
 
 def register(db: Session, data: UserCreate) -> User:
-    # Every sign-up first verifies its email with a code, then waits for the coordinator to approve before the user
-    # can log in.
+    # Every sign-up verifies its email with a code; entering it approves the account, and then the user can log in.
     now = datetime.now(timezone.utc)
-    # Locked, so a coordinator approving one of these at the same moment is either seen here as approved, or
-    # finds it gone; never an approved account deleted, or a 500 from approving a deleted row.
+    # Locked, so a sign-up verifying at the same moment is either seen here as approved, or finds itself gone;
+    # never an approved account deleted.
     clash = (User.id_number == data.id_number) | (User.email == data.email.lower())
     if data.initials:
         clash |= User.initials == data.initials
@@ -108,7 +107,7 @@ def register(db: Session, data: UserCreate) -> User:
     if any(u.approved or now < u.request_expires_at for u in existing):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
-    # The request lapsed (never verified, or nobody reviewed it in time): the new submission replaces it. A lapsed
+    # The request lapsed (never verified in time): the new submission replaces it. A lapsed
     # request also stops reserving its initials; a live holder is refused by create_user.
     stale = existing + [
         u for u in rows if u not in existing and u.initials == data.initials and not u.approved
@@ -180,19 +179,17 @@ def _authenticate(db: Session, id_number: str, password: str, ip: str, device: s
 
 
 def _lapsed(user: User, now: datetime) -> HTTPException | None:
-    """Why an unapproved sign-up can't go on, if it can't. register() replaces a lapsed request."""
-    if now < user.request_expires_at:
-        if user.email_verified_at is None and user.verification_attempts >= MAX_WRONG_CODES:
-            return HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                f"Too many wrong codes. Register again after {notification_service.dhaka(user.request_expires_at)}",
-            )
-        return None
-    if user.email_verified_at is None:
+    """Why an unapproved (so unverified) sign-up can't go on, if it can't. register() replaces a lapsed request."""
+    if now >= user.request_expires_at:
         return HTTPException(
             status.HTTP_403_FORBIDDEN, f"You didn't verify your email within {VERIFY_MINUTES} minutes. Register again"
         )
-    return HTTPException(status.HTTP_403_FORBIDDEN, "Your registration request expired without a decision. Register again")
+    if user.verification_attempts >= MAX_WRONG_CODES:
+        return HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Too many wrong codes. Register again after {notification_service.dhaka(user.request_expires_at)}",
+        )
+    return None
 
 
 def login(db: Session, id_number: str, password: str, ip: str, device: str | None = None) -> str:
@@ -200,29 +197,23 @@ def login(db: Session, id_number: str, password: str, ip: str, device: str | Non
     if not user.approved:
         if lapsed := _lapsed(user, datetime.now(timezone.utc)):
             raise lapsed
-        if user.email_verified_at is None:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, {
-                "reason": VERIFY_EMAIL,
-                "message": f"Verify your email first: enter the code we sent to {user.email}.",
-            })
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            f"Your registration request is waiting for coordinator approval (within {REVIEW_HOURS} hours of "
-            "verifying your email)",
-        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "reason": VERIFY_EMAIL,
+            "message": f"Verify your email first: enter the code we sent to {user.email}.",
+        })
     rate_limit.remember_ip(id_number[:32], ip)
     return create_access_token(user.id, user.password_hash, user.session_epoch)
 
 
 def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[User, datetime]:
-    """The caller's own sign-up, row-locked, if it is still waiting for its email to be verified."""
+    """The caller's own sign-up, row-locked, if it is still waiting for its email to be verified (so not approved)."""
     user = _authenticate(db, id_number, password, ip)
     # Locked: parallel guesses must each count, and a code sent meanwhile must be seen.
     user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
     now = datetime.now(timezone.utc)
     if user is None:  # the request lapsed and was removed just now
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"You didn't verify your email within {VERIFY_MINUTES} minutes. Register again")
-    if user.email_verified_at is not None:
+    if user.approved:
         raise HTTPException(status.HTTP_409_CONFLICT, "Your email is already verified")
     if lapsed := _lapsed(user, now):
         raise lapsed
@@ -230,7 +221,7 @@ def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[Us
 
 
 def verify_email(db: Session, id_number: str, password: str, code: str, ip: str) -> User:
-    """The sign-up's code from its email: verified, the request goes to the coordinator."""
+    """The sign-up's code from its email: verified, the account is approved and the user can log in."""
     user, now = _unverified(db, id_number, password, ip)
     if not hmac.compare_digest(user.verification_code_hash or "", _code_hash(user, code)):
         user.verification_attempts += 1
@@ -241,7 +232,7 @@ def verify_email(db: Session, id_number: str, password: str, code: str, ip: str)
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Wrong code. Use the latest code we emailed you ({left} tries left)"
         )
-    user.email_verified_at, user.verification_code_hash = now, None
+    user.email_verified_at, user.verification_code_hash, user.approved = now, None, True
     db.commit()
     db.refresh(user)
     return user
