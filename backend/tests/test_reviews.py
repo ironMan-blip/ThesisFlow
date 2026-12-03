@@ -196,3 +196,34 @@ def test_review_board_flags_what_each_viewer_may_do(client, db):
     # Once decided, the version takes comments but no second decision.
     client.put(f"/api/proposals/versions/{v['id']}/review", headers=sup, json={"status": "approved"})
     assert _flags(_board(client, sup)) == (True, False, [(True, True)])
+
+
+def test_version_list_query_count_does_not_grow_with_versions(client, db):
+    # Threads, comments and authors load per level (lazy="selectin"), not once per version.
+    from sqlalchemy import event
+
+    h, sup = supervised_student(client, db, "nplus1@g.bracu.ac.bd")
+
+    def queries():
+        db.expire_all()
+        n = [0]
+        engine = db.get_bind().engine
+        bump = lambda *a: n.__setitem__(0, n[0] + 1)
+        event.listen(engine, "before_cursor_execute", bump)
+        try:
+            for url in ("/api/proposals/mine", "/api/proposals/review"):
+                assert client.get(url, headers=h).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", bump)
+        return n[0]
+
+    def add_version():
+        upload(client, h)
+        vid = _latest(client, h)["id"]
+        assert client.post(f"/api/proposals/versions/{vid}/threads", json={"section": "general", "body": "x"}, headers=sup).status_code == 204
+
+    add_version()
+    one = queries()
+    for _ in range(3):
+        add_version()
+    assert queries() == one

@@ -16,13 +16,12 @@ from app.models.milestone import MilestoneTemplate
 from app.models.notification import EmailOutbox, Notification
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import User
+from app.schemas.milestone import DHAKA
 from app.schemas.notification import NotificationsOut
 from app.services import progress_service
 
 log = logging.getLogger(__name__)
 
-# Dhaka has no daylight saving, so a fixed offset needs no tz database in the container.
-DHAKA = timezone(timedelta(hours=6))
 # Closest first: a deadline set 20 hours ahead gets only the 1-day reminder.
 REMINDERS = ((timedelta(days=1), "1 day"), (timedelta(days=3), "3 days"))
 INBOX_SIZE = 30
