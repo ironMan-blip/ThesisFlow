@@ -23,7 +23,7 @@ function LimitForm({ id, current, placeholder, onSave, onClear, busy }) {
       <input key={current ?? "none"} name="limit" type="number" required min={1} max={50} step={1} defaultValue={current ?? ""}
         placeholder={placeholder} aria-label={`Limit for ${id}`} className="input input-sm w-24" />
       <button disabled={busy} className="btn btn-sm">Set</button>
-      {onClear && <button type="button" onClick={onClear} disabled={busy} className="btn btn-ghost btn-sm text-error">Use default</button>}
+      {onClear && <button type="button" onClick={onClear} disabled={busy} className="btn btn-ghost btn-sm">Use default</button>}
     </form>
   );
 }
@@ -81,7 +81,7 @@ export default function AllocationPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <LimitForm id="everyone" current={data.default_limit} placeholder="Default" busy={busy === "default"} onSave={saveDefault} />
                 {data.default_limit !== null && (
-                  <button onClick={() => act("clear-default", "/supervision/limit", { method: "DELETE" }, "Default limit removed.")} className="btn btn-ghost btn-sm text-error">Remove default</button>
+                  <button onClick={() => act("clear-default", "/supervision/limit", { method: "DELETE" }, "Default limit removed.")} className="btn btn-ghost btn-sm">Remove default</button>
                 )}
               </div>
             </div>

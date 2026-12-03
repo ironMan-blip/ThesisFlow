@@ -55,6 +55,9 @@ export function PageHeader({ title, intro, help }) {
   );
 }
 
+// Row-level destructive action: grey at rest so lists stay calm, red on hover or focus.
+export const QUIET_DANGER = "btn btn-ghost btn-sm text-zinc-600 hover:bg-red-50 hover:text-red-700 focus-visible:text-red-700";
+
 // Grey placeholder rows while a list loads.
 export function Skeleton({ rows = 2, row = "h-14 rounded-lg", className = "space-y-3 p-6" }) {
   return (
@@ -90,15 +93,16 @@ export function Avatar({ user, className = "size-10 text-sm" }) {
   );
 }
 
-// A user's avatar, name, initials, role, ID and email; children add to the end of the second line.
-export function Person({ user, children }) {
+// A user's avatar, name, initials, ID and email; children add to the end of the second line.
+// `showRole` adds a role badge, for lists that mix students and faculty.
+export function Person({ user, showRole = false, children }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Avatar user={user} />
       <div className="min-w-0">
         <p className="font-medium">
-          {personName(user)}{" "}
-          <span className="badge badge-sm badge-soft align-middle font-normal capitalize">{user.role}</span>
+          {personName(user)}
+          {showRole && <>{" "}<span className="badge badge-sm badge-soft align-middle font-normal capitalize">{user.role}</span></>}
         </p>
         <p className="mt-0.5 break-words text-sm text-zinc-500">
           <span className="tabular-nums">ID {user.id_number}</span> · {user.email}{children}

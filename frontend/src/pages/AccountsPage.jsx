@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
-import { Alerts, EmptyState, Icon, ICONS, PageHeader, Person, ReasonDialog, Skeleton } from "../components/ui";
+import { QUIET_DANGER, Alerts, EmptyState, Icon, ICONS, PageHeader, Person, ReasonDialog, Skeleton } from "../components/ui";
 import { when } from "../format";
 import { useAction } from "../useAction";
 
@@ -84,7 +84,7 @@ export default function AccountsPage() {
                   {a.deletion_pending && <> · <span className="font-medium text-amber-700">deletes on {when(a.deletion_executes_at)}</span></>}
                 </Person>
                 {!a.deletion_pending && (
-                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className="btn btn-ghost text-error btn-sm">Delete</button>
+                  <button onClick={() => { setError(null); setDeleting(a); }} aria-label={`Delete ${a.full_name}`} className={QUIET_DANGER}>Delete</button>
                 )}
               </li>
             ))}

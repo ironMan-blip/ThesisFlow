@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { api, download } from "../api/client";
-import { Alerts, DecideButtons, EmptyState, GroupName, ICONS, PageHeader, Person, Skeleton, ThesisBadge, VersionInfo } from "../components/ui";
+import { QUIET_DANGER, Alerts, DecideButtons, EmptyState, GroupName, ICONS, PageHeader, Person, Skeleton, ThesisBadge, VersionInfo } from "../components/ui";
 import { ReviewBadge } from "../components/Review";
 import { memberNames, personName, when } from "../format";
 import { useAction } from "../useAction";
@@ -135,7 +135,7 @@ export default function ThesesPage() {
                 </div>
                 {t.can_defer && (
                   <button onClick={() => defer(t, !t.defer_pending)} disabled={busy === `defer-${t.id}`}
-                    className={`btn btn-sm ${t.defer_pending ? "" : "btn-ghost text-error"}`}>
+                    className={t.defer_pending ? "btn btn-sm" : QUIET_DANGER}>
                     {t.defer_pending ? "Undo defer" : "Defer thesis"}
                   </button>
                 )}

@@ -48,7 +48,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
               {requests.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
                   <div className="min-w-0 space-y-3">
-                    <Person user={person(r)}> · requested {when(r[dateField])}</Person>
+                    <Person user={person(r)} showRole> · requested {when(r[dateField])}</Person>
                     {details?.(r, setError)}
                   </div>
                   {executesAt?.(r) ? (
