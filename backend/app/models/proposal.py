@@ -78,7 +78,10 @@ class ProposalVersion(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     proposal: Mapped[Proposal] = relationship(back_populates="versions")
-    threads = relationship("FeedbackThread", back_populates="version", order_by="FeedbackThread.id", passive_deletes=True)
+    # selectin: every version is shown with its threads, comments and authors, so load each level in one query.
+    threads = relationship(
+        "FeedbackThread", back_populates="version", order_by="FeedbackThread.id", passive_deletes=True, lazy="selectin"
+    )
 
 
 class FeedbackThread(Base):
@@ -93,7 +96,9 @@ class FeedbackThread(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
 
     version = relationship("ProposalVersion", back_populates="threads")
-    comments = relationship("FeedbackComment", back_populates="thread", order_by="FeedbackComment.id", passive_deletes=True)
+    comments = relationship(
+        "FeedbackComment", back_populates="thread", order_by="FeedbackComment.id", passive_deletes=True, lazy="selectin"
+    )
 
 
 class FeedbackComment(Base):
@@ -109,7 +114,7 @@ class FeedbackComment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
 
     thread = relationship("FeedbackThread", back_populates="comments")
-    author = relationship("User")
+    author = relationship("User", lazy="selectin")
 
     @property
     def author_name(self) -> str | None:

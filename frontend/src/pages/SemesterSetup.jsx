@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { ConfirmDialog, Skeleton } from "../components/ui";
+import { QUIET_DANGER, ConfirmDialog, Skeleton } from "../components/ui";
 import { when } from "../format";
 
 const DEFAULT_STEPS = [
@@ -130,7 +130,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
                   type="button"
                   onClick={() => setAllSteps(false)}
                   disabled={busy === "bulk-steps"}
-                  className="btn btn-ghost text-error btn-sm"
+                  className={QUIET_DANGER}
                 >
                   Close all steps
                 </button>

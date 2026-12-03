@@ -12,6 +12,8 @@ DHAKA = timezone(timedelta(hours=6))
 DEFAULT_DUE_TIME = "23:59"  # a new deadline's time is end of day unless the coordinator changes it
 # Lower bound: 0001-01-01 in Dhaka is 1 BC in UTC; Postgres stores it but psycopg can't read it back, breaking every page.
 EARLIEST = datetime(2000, 1, 1)
+# Deadline and P1 registration states as pages show them ("upcoming" is P1 registration only).
+STATUS_LABELS = {"not_set": "Not set", "upcoming": "Not open yet", "open": "Open", "grace": "Grace time", "closed": "Closed"}
 
 
 class MilestoneIn(BaseModel):
@@ -74,6 +76,12 @@ class MilestoneOut(BaseModel):
     semester_name: str | None = None
     closes_at: datetime | None  # due_at + grace; late after this
     status: Literal["not_set", "open", "grace", "closed"]
+
+    @computed_field
+    @property
+    def status_label(self) -> str:
+        return STATUS_LABELS[self.status]
+
     # What the live countdown ticks toward: due_at while open, closes_at in grace, else None.
     countdown_to: datetime | None = None
     countdown_label: str | None = None
@@ -131,6 +139,11 @@ class TimelineOut(BaseModel):
         if self.registration_opens_at is None:
             return "not_set"
         return "open" if self.registration_open else "upcoming" if self.now < self.registration_opens_at else "closed"
+
+    @computed_field
+    @property
+    def registration_status_label(self) -> str:
+        return STATUS_LABELS[self.registration_status]
 
     # The coordinator always sees the P1 registration card (to set it); others only once it is set.
     @computed_field

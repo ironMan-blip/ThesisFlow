@@ -229,7 +229,7 @@ def _slot(thesis: Thesis, member: User) -> str | None:
 
 
 def requests_for(db: Session, member: User) -> list[SupervisionRequestOut]:
-    rows = list(db.scalars(_requests(member).order_by(Thesis.created_at)))
+    rows = list(db.scalars(_requests(member).order_by(Thesis.created_at, Thesis.id)))
     asked = supervision_service.asked_for(db, [t.id for t in rows], member.id)
     out = []
     for t in rows:

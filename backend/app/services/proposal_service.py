@@ -12,7 +12,7 @@ from app.config import settings
 from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
-from app.models.user import User
+from app.models.user import Role, User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
 from app.services import notification_service, progress_service, semester_service, thesis_service
 
@@ -312,7 +312,12 @@ def count_title_changes(db: Session, supervisor: User) -> int:
 
 def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, str]:
     version = db.get(ProposalVersion, version_id)
-    if version is None or not thesis_service.can_view(user, version.proposal.thesis):
+    thesis = version and version.proposal.thesis
+    # can_view lets a requester who left still read the thesis; while teammates carry it on, its new versions aren't theirs.
+    left_live_group = (
+        thesis is not None and user.role == Role.student and user.thesis_id != thesis.id and bool(thesis.members)
+    )
+    if thesis is None or not thesis_service.can_view(user, thesis) or left_live_group:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
     path = uploads.folder("proposals") / version.stored_filename
     if not path.is_file():

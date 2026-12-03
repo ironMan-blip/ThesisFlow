@@ -38,6 +38,14 @@ def get_current_user(
     return user
 
 
+def same_origin(request: Request) -> None:
+    """For login and sign-up, which run before any session exists, so the CSRF header rule can't cover them.
+    A page on another site (or another localhost port) could post a form here and sign the browser in to the
+    attacker's account. Browsers say where a request came from; API clients send nothing and pass."""
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Request refused: sent from another site")
+
+
 def require_roles(*roles: Role):
     """Usage: user: User = Depends(require_roles(Role.coordinator))"""
 

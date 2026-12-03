@@ -17,5 +17,5 @@ export function renderPage(page, user = { role: "student" }) {
 export const version = (over = {}) => ({
   id: 1, version_no: 1, phase: "P1", is_latest: true, title: "Thesis title", abstract: "Abstract",
   original_filename: "p.pdf", size_label: "1 KB", created_at: "2026-11-01T10:00:00Z", download_path: "/x",
-  review_status: "pending", review_note: null, reviewed_at: null, threads: [], ...over,
+  review_status: "pending", review_status_label: "Awaiting review", review_note: null, reviewed_at: null, threads: [], ...over,
 });

@@ -3,7 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, same_origin
 from app.models.user import User
 from app.schemas.user import SignupOptionsOut, Token, UserCreate, UserOut
 from app.config import settings
@@ -19,12 +19,14 @@ def signup_options():
     return SignupOptionsOut()
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)]
+)
 def register(data: UserCreate, db: Session = Depends(get_db)):
     return auth_service.register(db, data)
 
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=Token, dependencies=[Depends(same_origin)])
 def login(
     request: Request, response: Response, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):

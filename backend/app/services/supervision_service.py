@@ -37,6 +37,7 @@ from app.schemas.supervision import (
     SupervisorLoadOut,
 )
 from app.schemas.thesis import ChoiceOut, PersonOut, SupervisorOption
+from app.services import notification_service
 
 LOG_ROWS = 100
 
@@ -148,6 +149,29 @@ def record(db: Session, event: str, thesis: Thesis, supervisor: User | None = No
             detail=detail,
         )
     )
+    _notify(db, event, thesis, supervisor)
+
+
+def _notify(db: Session, event: str, thesis: Thesis, supervisor: User | None) -> None:
+    # Queried, not thesis.members: that view-only list may be cached from before the members were set.
+    members = list(db.scalars(select(User).where(User.thesis_id == thesis.id)))
+    group = thesis.group_name or "A group"
+    name = supervisor.full_name if supervisor else "The supervisor"
+    if event == "asked":
+        notification_service.notify(db, [supervisor], "Supervision request", f"{group} asked you to supervise their thesis.", "/theses")
+    elif event == "cancelled":
+        notification_service.notify(db, [supervisor], "Request withdrawn", f"{group} withdrew their supervision request.", "/theses")
+    elif event in ("accepted", "placed"):
+        notification_service.notify(db, members, "Supervisor confirmed", f"{name} will supervise your group.", "/thesis")
+    elif event in (RequestState.declined.value, RequestState.expired.value):
+        how = "declined" if event == RequestState.declined.value else "did not reply to"
+        notification_service.notify(db, members, "Supervisor request moved on", f"{name} {how} your request.", "/thesis")
+    elif event == "queued":
+        notification_service.notify(
+            db, members, "Waiting for placement", "None of your supervisor choices could take your group. The coordinator will place it.", "/thesis"
+        )
+        coordinators = db.scalars(select(User).where(User.role == Role.coordinator))
+        notification_service.notify(db, coordinators, "Group needs a supervisor", f"{group} is waiting in the queue.", "/allocation")
 
 
 # ---- the chain of choices -----------------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api, download } from "../api/client";
 import BudgetBar, { taka } from "../components/BudgetBar";
-import { Alerts, ConfirmDialog, DecideButtons, EmptyState, GroupName, PageHeader, Skeleton } from "../components/ui";
+import { QUIET_DANGER, Alerts, ConfirmDialog, DecideButtons, EmptyState, GroupName, PageHeader, Skeleton } from "../components/ui";
 import { personName, toDhakaInput, when } from "../format";
 import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
@@ -43,7 +43,7 @@ function ExpenseRow({ x, busy, onEdit, onRemove, onReceipt, onApprove, onReject 
       {(x.can_edit || x.can_delete || x.can_decide) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {x.can_edit && <button onClick={() => onEdit(x)} className="btn btn-sm">Edit</button>}
-          {x.can_delete && <button onClick={() => onRemove(x)} disabled={busy === `del-${x.id}`} className="btn btn-ghost text-error btn-sm">Delete</button>}
+          {x.can_delete && <button onClick={() => onRemove(x)} disabled={busy === `del-${x.id}`} className={QUIET_DANGER}>Delete</button>}
           {x.can_decide && <DecideButtons busy={busy === `d-${x.id}`} onReject={() => onReject(x)} onApprove={() => onApprove(x)} />}
         </div>
       )}

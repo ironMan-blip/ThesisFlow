@@ -256,11 +256,14 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert client.post("/api/auth/me/deletion-request", headers=student).status_code == 422  # no reason
     r = client.post("/api/auth/me/deletion-request", headers=student, json={"reason": "  bye  "})
     assert r.status_code == 422 and r.json()["detail"].startswith("reason:")  # one word isn't a reason
+    for hidden in ("​" * 25, "Leaving the course\x01\x01\x01"):  # invisible padding isn't a reason either
+        assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": hidden}).status_code == 422
     r = client.post("/api/auth/me/deletion-request", headers=student, json=REASON)
     me = r.json()
     assert r.status_code == 200 and me["deletion_pending"] is True and me["deletion_by_coordinator"] is False
     assert me["coordinator_contact"] is None  # their own request: no "contact the coordinator" message
     assert me["deletion_reason"] == REASON["reason"] and me["deletion_executes_at"] is None  # no clock until approved
+    assert me["deletion_state"] == "requested"
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 409
 
     assert client.get("/api/auth/deletion-requests", headers=student).status_code == 403
@@ -272,6 +275,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=student).status_code == 403
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert approved.status_code == 200 and approved.json()["deletion_executes_at"] is not None
+    assert approved.json()["deletion_state"] == "approved"
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord).status_code == 404  # once
     assert client.get("/api/auth/me/counts", headers=coord).json()["deletion_requests"] == 0  # decided
     assert account_service.run_due_deletions(db) == 0  # approved, but the 7 days aren't over
@@ -555,6 +559,20 @@ def test_browser_session_is_an_httponly_cookie_and_writes_need_the_header(client
     assert client.get("/api/auth/me").status_code == 401  # and the old token is dead anyway
     client.cookies.clear()
     assert client.post("/api/auth/logout").status_code == 401  # no session at all: 401, not the header's 403
+
+
+def test_another_site_cannot_sign_the_browser_in_or_up(client, db):
+    # Login CSRF: a form on another site (or another localhost port) posting the attacker's own credentials.
+    h = auth(client, db, "x@b.com")
+    me_id = client.get("/api/auth/me", headers=h).json()["id_number"]
+    client.cookies.clear()
+    for site in ("cross-site", "same-site"):
+        res = client.post("/api/auth/login", data={"username": me_id, "password": "Password123"}, headers={"Sec-Fetch-Site": site})
+        assert res.status_code == 403 and SESSION_COOKIE not in client.cookies
+        assert client.post("/api/auth/register", json={}, headers={"Sec-Fetch-Site": site}).status_code == 403
+    # The app's own page, a typed URL and API clients (no header) still sign in.
+    for headers in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, {}):
+        assert client.post("/api/auth/login", data={"username": me_id, "password": "Password123"}, headers=headers).status_code == 200
 
 
 def test_logged_out_token_cannot_start_a_big_upload(client, db):

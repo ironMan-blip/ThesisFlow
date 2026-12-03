@@ -18,11 +18,10 @@ DECIDED = {ReviewStatus.approved: "approved", ReviewStatus.changes_requested: "n
 def _open_thesis(db: Session, user: User, version: ProposalVersion | None) -> Thesis:
     """The version's thesis, row-locked, if the user can see it and it is still active (archived theses are read-only)."""
     thesis = version and db.scalar(select(Thesis).where(Thesis.id == version.proposal.thesis_id).with_for_update())
-    if thesis is None or not thesis_service.can_view(user, thesis):
+    # can_view lets the student who sent the request read a group they left; writing needs current membership.
+    # Same 404 as a stranger gets, so an ex-member can't probe which ids belong to the group they left.
+    if thesis is None or not thesis_service.can_view(user, thesis) or (user.role == Role.student and user.thesis_id != thesis.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
-    if user.role == Role.student and user.thesis_id != thesis.id:
-        # can_view lets the student who sent the request read a group they left; writing needs current membership.
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "You're no longer in this thesis group")
     if thesis.status != ThesisStatus.active:
         raise HTTPException(status.HTTP_409_CONFLICT, "This thesis is archived, so its review is closed")
     if progress_service.thesis_standing(db, thesis).frozen:

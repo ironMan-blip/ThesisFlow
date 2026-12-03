@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
-import { Alerts, ConfirmDialog, EmptyState, GroupName, Skeleton, PageHeader } from "../components/ui";
+import { QUIET_DANGER, Alerts, ConfirmDialog, EmptyState, GroupName, Skeleton, PageHeader } from "../components/ui";
 import { fromDhakaInput, personName, toDhakaInput, when } from "../format";
 import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
@@ -40,7 +40,7 @@ function MeetingCard({ m, data, canEdit, busy, onEdit, onRemove, onToggle }) {
         {canEdit && (
           <div className="flex gap-2">
             <button onClick={() => onEdit(m)} className="btn btn-sm">Edit</button>
-            <button onClick={() => onRemove(m)} className="btn btn-ghost text-error btn-sm">Remove</button>
+            <button onClick={() => onRemove(m)} className={QUIET_DANGER}>Remove</button>
           </div>
         )}
       </div>
@@ -137,7 +137,7 @@ function MeetingForm({ data, meeting, saving, onSubmit, onCancel }) {
                 <input type="datetime-local" value={t.due} onChange={(e) => patch(t.key, { due: e.target.value })}
                   aria-label="Task due date (optional)" className="input w-full" />
                 <button type="button" onClick={() => setTasks((ts) => ts.filter((x) => x.key !== t.key))}
-                  className="btn btn-ghost text-error shrink-0 btn-sm">Remove</button>
+                  className={`${QUIET_DANGER} shrink-0`}>Remove</button>
               </div>
             </li>
           ))}
