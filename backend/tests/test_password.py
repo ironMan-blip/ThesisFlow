@@ -70,3 +70,21 @@ def test_reset_guesses_are_capped_until_the_code_lapses(client, db):
     db.commit()
     client.post("/api/auth/password-reset", json={"id_number": id_number})
     assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 204
+
+
+def test_a_successful_reset_clears_wrong_guesses(client, db):
+    # The owner proved the code, so earlier typos must not shrink their next reset's tries.
+    headers = auth(client, db, "t@g.bracu.ac.bd")
+    id_number = me(client, headers)["id_number"]
+    user = db.get(User, me(client, headers)["id"])
+    client.post("/api/auth/password-reset", json={"id_number": id_number})
+    body = {"id_number": id_number, "code": "000000", "new_password": NEW}
+    for _ in range(MAX_WRONG_CODES - 1):
+        client.post("/api/auth/password-reset/confirm", json=body)
+    assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 204
+
+    user.reset_sent_at -= RESEND_AFTER  # a new code within the same window
+    db.commit()
+    client.post("/api/auth/password-reset", json={"id_number": id_number})
+    client.post("/api/auth/password-reset/confirm", json=body)  # one typo
+    assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE, "new_password": "Another789x"}).status_code == 204

@@ -263,7 +263,7 @@ def change_password(db: Session, user: User, current: str, new: str, ip: str) ->
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong current password") from None
         raise
     user.password_hash = hash_password(new)
-    user.reset_code_hash = None
+    user.reset_code_hash, user.reset_attempts = None, 0
     db.commit()
     return create_access_token(user.id, user.password_hash, user.session_epoch)
 
@@ -313,7 +313,8 @@ def reset_password(db: Session, id_number: str, code: str, new: str) -> None:
         user.reset_attempts += 1
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
-    user.password_hash, user.reset_code_hash = hash_password(new), None
+    # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
+    user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
     db.commit()
 
 
