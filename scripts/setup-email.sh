@@ -203,7 +203,7 @@ run_wizard() {
 TOTAL_STAGES=4
 cd "$(dirname "$0")/.."   # repo root, so ENV_FILE is the .env docker compose reads
 
-banner "ThesisFlow notification email (free: Gmail + Brevo backup)"
+banner "ThesisFlow notification email (free: Gmail, with a backup server)"
 
 stage "Gmail: turn on 2-Step Verification"
 say "Gmail only gives app passwords to accounts with 2-Step Verification on."
@@ -223,27 +223,48 @@ write_env SMTP_PORT "587"
 write_env SMTP_USER "$SMTP_USER"
 write_env SMTP_PASSWORD "${SMTP_PASSWORD// /}"
 
-stage "Brevo: SMTP relay (backup server, optional)"
-say "Brevo sends any email Gmail can't. Skip this if your Brevo account isn't activated yet;"
-say "you can re-run this wizard later and press Enter to keep the Gmail values."
-if confirm "Set up the Brevo backup now?"; then
-  open_url "https://app.brevo.com/settings/keys/smtp"
-  step "Under SMTP, copy the Login (looks like 1234abc@smtp-brevo.com)."
-  ask SMTP_BACKUP_USER "Paste the SMTP login:"
-  step "Click 'Generate a new SMTP key', name it ThesisFlow, copy the key."
-  ask_secret SMTP_BACKUP_PASSWORD "Paste the SMTP key (hidden):"
-  open_url "https://app.brevo.com/senders/list"
-  note "If that page doesn't open: profile menu → Senders, Domains & Dedicated IPs → Senders."
-  step "Add a sender (your Gmail address works) and click the link Brevo emails you to verify it."
-  ask SMTP_BACKUP_SENDER "The verified sender address:"
-  write_env SMTP_BACKUP_HOST "smtp-relay.brevo.com"
-  write_env SMTP_BACKUP_PORT "587"
-  write_env SMTP_BACKUP_USER "$SMTP_BACKUP_USER"
-  write_env SMTP_BACKUP_PASSWORD "$SMTP_BACKUP_PASSWORD"
-  write_env SMTP_BACKUP_SENDER "$SMTP_BACKUP_SENDER"
-else
-  SKIPPED+=("Brevo backup: re-run scripts/setup-email.sh once your Brevo account is active")
-fi
+stage "Backup server (optional)"
+say "The backup sends any email the main Gmail account can't (login revoked, daily limit hit, Google down)."
+say "  1) A second Gmail account: needs its own 2-Step Verification and app password. No Brevo needed."
+say "  2) Brevo's SMTP relay: needs an activated Brevo account (phone verified)."
+say "  3) Skip for now: re-run this wizard later, Enter keeps the values already saved."
+ask BACKUP_CHOICE "Choose 1, 2 or 3:"
+case "$BACKUP_CHOICE" in
+  1)
+    note "Sign in to the second Gmail account (use a private window, or Google's account switcher)."
+    open_url "https://myaccount.google.com/signinoptions/twosv"
+    step "Turn on 2-Step Verification for the SECOND account if it's off."
+    pause "Press Enter when it's on"
+    open_url "https://myaccount.google.com/apppasswords"
+    step "Check the top-right avatar is the SECOND account. App name: ThesisFlow, then Create, then copy."
+    ask SMTP_BACKUP_USER "Second Gmail address:"
+    ask_secret SMTP_BACKUP_PASSWORD "Paste its app password (hidden):"
+    write_env SMTP_BACKUP_HOST "smtp.gmail.com"
+    write_env SMTP_BACKUP_PORT "587"
+    write_env SMTP_BACKUP_USER "$SMTP_BACKUP_USER"
+    write_env SMTP_BACKUP_PASSWORD "${SMTP_BACKUP_PASSWORD// /}"
+    write_env SMTP_BACKUP_SENDER "$SMTP_BACKUP_USER"
+    ;;
+  2)
+    open_url "https://app.brevo.com/settings/keys/smtp"
+    step "Under SMTP, copy the Login (looks like 1234abc@smtp-brevo.com)."
+    ask SMTP_BACKUP_USER "Paste the SMTP login:"
+    step "Click 'Generate a new SMTP key', name it ThesisFlow, copy the key."
+    ask_secret SMTP_BACKUP_PASSWORD "Paste the SMTP key (hidden):"
+    open_url "https://app.brevo.com/senders/list"
+    note "If that page doesn't open: profile menu → Senders, Domains & Dedicated IPs → Senders."
+    step "Add a sender (your Gmail address works) and click the link Brevo emails you to verify it."
+    ask SMTP_BACKUP_SENDER "The verified sender address:"
+    write_env SMTP_BACKUP_HOST "smtp-relay.brevo.com"
+    write_env SMTP_BACKUP_PORT "587"
+    write_env SMTP_BACKUP_USER "$SMTP_BACKUP_USER"
+    write_env SMTP_BACKUP_PASSWORD "$SMTP_BACKUP_PASSWORD"
+    write_env SMTP_BACKUP_SENDER "$SMTP_BACKUP_SENDER"
+    ;;
+  *)
+    SKIPPED+=("Backup server: re-run scripts/setup-email.sh and pick 1 or 2")
+    ;;
+esac
 
 stage "Restart the backend and send a test email"
 say "Recreating the backend so it reads the new .env (a plain restart would keep the old values)."
