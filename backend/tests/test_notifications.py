@@ -9,7 +9,8 @@ from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.notification import EmailOutbox, Notification
 from app.models.user import Role, User
-from app.services import notification_service
+from app.models.thesis import Thesis
+from app.services import notification_service, progress_service
 from app.services.progress_service import current_semester_id
 from tests import helpers
 from tests.conftest import CODE
@@ -123,6 +124,19 @@ def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
     db.query(Notification).delete()
     notification_service.send_reminders(db, now=due - timedelta(hours=5))
     assert _titles(client, h) == []
+
+
+def test_batched_thesis_standings_match_one_at_a_time(client, db):
+    supervised_student(client, db, "a@x.com")
+    h, _ = supervised_student(client, db, "b@x.com")
+    upload(client, h)  # one group submitted, one not: both group-milestone branches
+    theses = db.scalars(select(Thesis)).all()
+    batch = progress_service.thesis_standings(db, theses)
+    for t in theses:
+        one = progress_service.thesis_standing(db, t)
+        assert (batch[t.id].template, batch[t.id].group_milestone, batch[t.id].frozen) == (
+            one.template, one.group_milestone, one.frozen
+        )
 
 
 def test_deadline_change_tells_the_groups_held_to_it(client, db):

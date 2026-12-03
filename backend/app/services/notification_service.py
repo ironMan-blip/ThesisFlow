@@ -75,10 +75,9 @@ def deadline_changed(db: Session, template: MilestoneTemplate, new: bool) -> Non
         Thesis.status == ThesisStatus.active,
         Thesis.phase == template.phase,
         func.coalesce(Thesis.deadline_semester_id, current) == template.semester_id,
-    ))
+    )).all()
     phase = template.phase.value
-    for thesis in theses:
-        s = progress_service.thesis_standing(db, thesis)
+    for thesis, s in zip(theses, progress_service.thesis_standings(db, theses).values()):
         if s.due_at is None or not progress_service.held_to(thesis, s.closes_at):
             continue
         # s.due_at, not the template's: an extended group keeps its later date.
@@ -93,8 +92,8 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
     """Remind groups that haven't submitted, 3 days and 1 day before their due date. Each reminder goes out once per
     due date, so a moved deadline gets fresh reminders."""
     now = now or _now()
-    for thesis in db.scalars(select(Thesis).where(Thesis.status == ThesisStatus.active)):
-        s = progress_service.thesis_standing(db, thesis, now)
+    theses = db.scalars(select(Thesis).where(Thesis.status == ThesisStatus.active)).all()
+    for thesis, s in zip(theses, progress_service.thesis_standings(db, theses, now).values()):
         if s.due_at is None or s.frozen or s.submitted_at or now >= s.due_at or not progress_service.held_to(thesis, s.closes_at):
             continue
         for lead, label in REMINDERS:
