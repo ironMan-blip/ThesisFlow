@@ -116,3 +116,8 @@ def test_fake_mail_only_ever_reaches_the_mail_catcher(client, db, monkeypatch):
     sent.clear()
     notification_service.send_emails(db)
     assert sorted((to(m), m.via) for m in sent) == [("a@g.bracu.test", "backup.test"), ("f@bracu.test", "backup.test")]
+
+
+def test_a_long_name_signs_up(client, db):
+    # Names may be 255 characters; the code's email must still queue (its to_name column is shorter).
+    assert register(client, full_name="A" * 255).status_code == 201

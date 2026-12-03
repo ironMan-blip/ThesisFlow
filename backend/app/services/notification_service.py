@@ -164,7 +164,7 @@ def _message(
 def email_without_account(db: Session, email: str, name: str, subject: str, body: str | None = None) -> None:
     """Queue an email for someone with no account to hold an alert: a sign-up's verification code, its rejection or
     expiry. Sent as soon as the caller commits."""
-    db.add(EmailOutbox(to_email=email, to_name=name, subject=subject[:200], body=body))
+    db.add(EmailOutbox(to_email=email, to_name=name[:200], subject=subject[:200], body=body))
     if on_queued is not None:
         event.listen(db, "after_commit", lambda _: on_queued(), once=True)
 
