@@ -1,13 +1,16 @@
-"""Notifications (F14): the in-app bell, the same alert by email through Brevo, and deadline reminders.
+"""Notifications (F14): the in-app bell, the same alert by email over SMTP, and deadline reminders.
 
 Features call notify() inside their own transaction, so an alert exists only if the change it reports was saved.
 The background loop in main.py sends reminders and waiting emails every minute.
 """
 import logging
+import smtplib
+import ssl
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formataddr
 from html import escape
 
-import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -28,7 +31,6 @@ REMINDERS = ((timedelta(days=1), "1 day"), (timedelta(days=3), "3 days"))
 INBOX_SIZE = 30
 MAX_EMAIL_ATTEMPTS = 5
 EMAIL_BATCH = 50
-BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 def _now() -> datetime:
@@ -104,29 +106,25 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
     db.commit()
 
 
-def _deliver(email: str, name: str | None, subject: str, link: str | None = None) -> None:
-    """Send one email. Only the subject (the app's own alert title) and the app's own link go in: never user text."""
-    if not settings.brevo_api_key:
-        # Backup when Brevo isn't set up: the bell still has it.
-        log.info("Email not sent (no BREVO_API_KEY): %s", subject)
-        return
+def _message(email: str, name: str | None, subject: str, link: str | None = None) -> EmailMessage:
+    """One email. Only the subject (the app's own alert title) and the app's own link go in: never user text."""
     url = settings.app_url.rstrip("/") + (link or "/")
-    res = httpx.post(
-        BREVO_URL,
-        headers={"api-key": settings.brevo_api_key},
-        json={
-            "sender": {"name": "ThesisFlow", "email": settings.email_sender or settings.admin_email},
-            "to": [{"email": email, "name": name or email}],
-            "subject": subject,
-            "textContent": f"{subject}.\n\nOpen ThesisFlow to see the details: {url}",
-            "htmlContent": (
-                f"<p>{escape(subject)}.</p>"
-                f'<p><a href="{escape(url)}">Open ThesisFlow</a> to see the details.</p>'
-            ),
-        },
-        timeout=10,
+    msg = EmailMessage()
+    msg["From"] = formataddr(("ThesisFlow", settings.email_sender or settings.smtp_user or settings.admin_email))
+    msg["To"] = formataddr((name or "", email))
+    msg["Subject"] = subject
+    msg.set_content(f"{subject}.\n\nOpen ThesisFlow to see the details: {url}")
+    msg.add_alternative(
+        f'<p>{escape(subject)}.</p><p><a href="{escape(url)}">Open ThesisFlow</a> to see the details.</p>', subtype="html"
     )
-    res.raise_for_status()
+    return msg
+
+
+def _connect() -> smtplib.SMTP:
+    smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
+    smtp.starttls(context=ssl.create_default_context())
+    smtp.login(settings.smtp_user, settings.smtp_password)
+    return smtp
 
 
 def email_without_account(db: Session, email: str, name: str, subject: str) -> None:
@@ -134,46 +132,65 @@ def email_without_account(db: Session, email: str, name: str, subject: str) -> N
     db.add(EmailOutbox(to_email=email, to_name=name, subject=subject[:200]))
 
 
-def _brevo_down(exc: Exception) -> bool:
-    # Network failure, rate limit, server error or a bad API key: every email would fail the same way.
-    if isinstance(exc, httpx.TransportError):
+def _server_down(exc: Exception) -> bool:
+    """Can't connect or log in, or the server says try later: every email would fail the same way."""
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return False  # this email's address
+    if isinstance(exc, smtplib.SMTPConnectError):
         return True
-    code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-    return code is not None and (code in (401, 403, 429) or code >= 500)
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return 400 <= exc.smtp_code < 500 or exc.smtp_code in (530, 534, 535)  # temporary, or login refused
+    return isinstance(exc, OSError)  # network, timeout, dropped connection (smtplib errors are OSErrors too)
 
 
 def send_emails(db: Session) -> None:
     """Send waiting emails, each under its own row lock and committed right after, so two runs never send one twice.
-    A failure is tried again next round, up to MAX_EMAIL_ATTEMPTS times."""
-    # shortcut: a crash between Brevo accepting and the commit resends that one email; add Brevo idempotency if it matters.
+    A failure is tried again next round, up to MAX_EMAIL_ATTEMPTS times. One SMTP login per round."""
+    # shortcut: a crash between the server accepting and the commit resends that one email; rare enough to accept.
     waiting = (EmailOutbox.sent_at.is_(None)) & (EmailOutbox.attempts < MAX_EMAIL_ATTEMPTS)
-    for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
-        row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
-        if row is None:
-            continue  # another run has it, or sent it
-        n = row.notification
-        if n is not None and not n.user.email_notifications:
-            db.delete(row)  # turned emails off after it was queued
-        else:
+    smtp = None
+    try:
+        for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
+            row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
+            if row is None:
+                continue  # another run has it, or sent it
+            n = row.notification
+            if n is not None and not n.user.email_notifications:
+                db.delete(row)  # turned emails off after it was queued
+            else:
+                try:
+                    # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
+                    # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
+                    if n is None:
+                        msg = _message(row.to_email, row.to_name, row.subject)
+                    else:
+                        msg = _message(n.user.email, n.user.full_name, n.title, n.link)
+                    if settings.smtp_host:
+                        smtp = smtp or _connect()
+                        smtp.send_message(msg)
+                    else:
+                        # Email not set up: the bell still has it. Dropped, so setting it up later sends no backlog.
+                        log.info("Email not sent (no SMTP_HOST): %s", msg["Subject"])
+                    if n is None:
+                        db.delete(row)  # sent: keep no address of someone who has no account
+                    else:
+                        row.sent_at = _now()
+                except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
+                    if _server_down(exc):
+                        # Not this email's fault: without this, a 5-minute outage would use up every waiting email's tries.
+                        db.rollback()
+                        log.warning("Email server unavailable, emails wait for the next round: %s", exc)
+                        return
+                    row.attempts += 1
+                    row.last_error = str(exc)[:500]
+                    log.warning("Email %s failed (attempt %s): %s", row.id, row.attempts, exc)
+            db.commit()
+    finally:
+        if smtp is not None:
             try:
-                # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
-                # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
-                if n is None:
-                    _deliver(row.to_email, row.to_name, row.subject)
-                    db.delete(row)  # sent: keep no address of someone who has no account
-                else:
-                    _deliver(n.user.email, n.user.full_name, n.title, n.link)
-                    row.sent_at = _now()
-            except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
-                if _brevo_down(exc):
-                    # Not this email's fault: without this, a 5-minute outage would use up every waiting email's tries.
-                    db.rollback()
-                    log.warning("Brevo unavailable, emails wait for the next round: %s", exc)
-                    return
-                row.attempts += 1
-                row.last_error = str(exc)[:500]
-                log.warning("Email %s failed (attempt %s): %s", row.id, row.attempts, exc)
-        db.commit()
+                smtp.quit()
+            except Exception:  # noqa: BLE001 - the emails are already committed
+                pass
 
 
 def inbox(db: Session, user: User) -> NotificationsOut:

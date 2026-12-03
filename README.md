@@ -62,7 +62,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - A new upload starts at "Awaiting review"; older versions keep their decision and comments.
 
 **Notifications**
-- Bell with unread alerts for every role; each alert can also be emailed (title only) through Brevo.
+- Bell with unread alerts for every role; each alert can also be emailed (title and link only) over SMTP, e.g. free Gmail.
 - Alerts for uploads, reviews, comments, deadlines, expenses, group invites, meetings and supervisor requests, plus deadline reminders.
 
 **Expenses**
@@ -143,8 +143,10 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | `ADMIN_PASSWORD` | required | Coordinator password. Set again on every backend start. |
 | `SEED_PASSWORD` | none | Password for the seed accounts. Only `app.seed` needs it. |
 | `MAX_UPLOAD_MB` | `20` | Largest proposal PDF allowed. |
-| `BREVO_API_KEY` | none | Brevo API key for notification emails. Without it, emails are only logged. |
-| `EMAIL_SENDER` | `ADMIN_EMAIL` | Sender address for those emails; must be verified in Brevo. |
+| `SMTP_HOST` | none | SMTP server for notification emails (STARTTLS), e.g. `smtp.gmail.com`. Without it, emails are only logged. |
+| `SMTP_PORT` | `587` | SMTP port. |
+| `SMTP_USER` / `SMTP_PASSWORD` | none | SMTP login. For Gmail: the address and an [app password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification). |
+| `EMAIL_SENDER` | `SMTP_USER` | From address. Gmail only allows your own address or its aliases. |
 | `APP_URL` | `http://localhost:5174` | Where users open the app; emails link here. |
 | `OPENALEX_MAILTO` | none | Optional. A contact email sent to OpenAlex so the weekly novelty check gets its faster "polite pool". Leave it out of shared demos: it names a person. |
 | `JWT_EXPIRE_MINUTES` | `1440` | How long a login lasts (24 hours). |
@@ -300,7 +302,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
 - Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator), and account steps to the account owner (sign-up approved; deletion scheduled by the coordinator, approved, rejected or cancelled). A rejected sign-up has no account left to hold an alert, so only its email is queued, with the same retries, and its address is dropped once sent.
 - **Reminders** go to groups that haven't submitted, 3 days and 1 day before their own due date (an extension counts). Each goes out once per due date: moving a deadline sends fresh ones.
-- Each alert is also **emailed through Brevo**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute; each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Emails (plain text and HTML) carry only the alert's title and a link to its page at `APP_URL`, never its body: bodies quote what users wrote, and the bell shows the whole alert. A failing notification job never stops the others. Without `BREVO_API_KEY` emails are only logged; the bell still works.
+- Each alert is also **emailed over SMTP**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute over one SMTP login; each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Emails (plain text and HTML) carry only the alert's title and a link to its page at `APP_URL`, never its body: bodies quote what users wrote, and the bell shows the whole alert. A failing notification job never stops the others. If the server is unreachable or refuses the login, the round stops and no email loses a try. Without `SMTP_HOST` emails are only logged and dropped, so setting it up later sends no backlog; the bell still works.
 
 ## How it works
 
