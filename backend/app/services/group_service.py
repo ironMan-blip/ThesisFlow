@@ -25,7 +25,7 @@ from app.models.group import (
 )
 from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
-from app.services import progress_service
+from app.services import notification_service, progress_service
 from app.schemas.group import (
     GroupCreate,
     GroupOut,
@@ -189,6 +189,9 @@ def invite(db: Session, user: User, student_id: int) -> MyGroupOut:
             status.HTTP_409_CONFLICT, f"Your group is full: {MAX_MEMBERS} members, counting invitations still waiting"
         )
     db.add(Invitation(group_id=group.id, invitee_id=invitee.id, invited_by_id=user.id))
+    notification_service.notify(
+        db, [invitee], "Group invitation", f"{user.full_name} invited you to join {group.name}.", "/thesis"
+    )
     _commit(db)
     return mine(db, user)
 
@@ -214,6 +217,9 @@ def decide(db: Session, user: User, invitation_id: int, accept: bool) -> MyGroup
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No pending invitation with that id")
     if not accept:
         invitation.status = InvitationStatus.declined
+        notification_service.notify(
+            db, [invitation.invited_by], "Invitation declined", f"{user.full_name} declined to join {invitation.group.name}.", "/thesis"
+        )
         db.commit()
         return mine(db, user)
     group = _lock_group(db, invitation.group_id)
@@ -230,6 +236,10 @@ def decide(db: Session, user: User, invitation_id: int, accept: bool) -> MyGroup
         user.thesis = thesis
     group.members.append(GroupMember(user=user))
     invitation.status = InvitationStatus.accepted
+    notification_service.notify(
+        db, [m.user for m in group.members if m.user_id != user.id], "New group member",
+        f"{user.full_name} joined {group.name}.", "/thesis",
+    )
     _cancel_invitations_to(db, user.id, keep_id=invitation.id)
     _commit(db)
     return mine(db, user)

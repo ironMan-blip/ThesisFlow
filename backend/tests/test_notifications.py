@@ -1,17 +1,25 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.notification import EmailOutbox, Notification
-from app.models.user import Role
+from app.models.user import Role, User
 from app.services import notification_service
 from app.services.progress_service import current_semester_id
-from tests.helpers import auth, me, supervised_student, upload
+from tests import helpers
+from tests.helpers import auth, me, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
+
+
+def supervised_student(client, db, email):
+    """helpers.supervised_student with an empty inbox: the group and supervisor alerts of its setup are cleared."""
+    out = helpers.supervised_student(client, db, email)
+    db.execute(delete(Notification))
+    return out
 
 
 def _inbox(client, h):
@@ -117,3 +125,19 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     notification_service.send_emails(db)  # nothing left: each email goes once
     assert len(sent) == len(rows) and all(r.sent_at for r in rows)
     assert ("s@x.com", "New comment on General (v1)") in [(m["to"][0]["email"], m["subject"]) for m in sent]
+
+
+def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
+    # Other features' events (F8, F16) raise alerts too.
+    h, sup = helpers.supervised_student(client, db, "s@x.com")
+    assert _titles(client, sup) == ["Supervision request"]
+    assert _titles(client, h) == ["Supervisor confirmed"]
+    tid = db.get(User, me(client, h)["id"]).thesis_id
+    held = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    res = client.post(
+        f"/api/meetings/thesis/{tid}", headers=sup,
+        json={"held_at": held, "notes": "Kickoff", "student_attended": True, "tasks": []},
+    )
+    assert res.status_code == 201, res.json()
+    assert _titles(client, h)[0] == "Meeting logged"
+    assert _titles(client, sup) == ["Supervision request"]  # not told about their own log

@@ -17,7 +17,7 @@ from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.meeting import MeetingIn, MeetingListOut, MeetingOut
 from app.schemas.thesis import ThesisOut
-from app.services import thesis_service
+from app.services import notification_service, thesis_service
 
 # Browser and server clocks differ a little; a meeting this far ahead still counts as "now".
 FUTURE_TOLERANCE = timedelta(minutes=1)
@@ -115,6 +115,11 @@ def record(db: Session, user: User, thesis_id: int, data: MeetingIn) -> Meeting:
         tasks=[MeetingTask(description=t.description, due_at=t.due_at) for t in data.tasks],
     )
     db.add(meeting)
+    notification_service.notify(
+        db, notification_service.thesis_people(thesis, but=user), "Meeting logged",
+        f"{user.full_name} logged a meeting held {notification_service.dhaka(held_at)}"
+        + (f" with {len(data.tasks)} task{'s' if len(data.tasks) != 1 else ''}." if data.tasks else "."), "/meetings",
+    )
     db.commit()
     db.refresh(meeting)
     return meeting

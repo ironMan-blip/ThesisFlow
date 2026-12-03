@@ -40,7 +40,7 @@ from app.schemas.expense import BudgetOut, BudgetSummary, CategoryTotal, Expense
 from app.schemas.milestone import DHAKA
 from app.schemas.thesis import PersonOut, ThesisOut
 from app import uploads
-from app.services import thesis_service
+from app.services import notification_service, thesis_service
 
 CHUNK = 1024 * 1024
 # The first bytes of each allowed receipt type. The type comes from the bytes, never from what the browser says.
@@ -340,6 +340,10 @@ def create(
         if stored:
             expense.receipt_stored, expense.receipt_type, expense.receipt_name = stored.file, stored.content_type, stored.name
         db.add(expense)
+        notification_service.notify(
+            db, [thesis.supervisor], "Expense to review",
+            f"{user.full_name} logged Tk {amount} for {category.value.replace('_', ' ')}: {description}", "/expenses",
+        )
         db.commit()
         keep = True
     finally:  # any error (the request's session is rolled back on close) must not leave the new file behind
@@ -404,6 +408,11 @@ def decide(db: Session, user: User, expense_id: int, approve: bool, note: str = 
         raise HTTPException(status.HTTP_409_CONFLICT, "This expense was already decided")
     expense.status = ExpenseStatus.approved if approve else ExpenseStatus.rejected
     expense.decided_by_id, expense.decided_at, expense.decision_note = user.id, datetime.now(timezone.utc), note
+    verdict = "approved" if approve else "rejected"
+    notification_service.notify(
+        db, thesis.members, f"Expense {verdict}",
+        f"{user.full_name} {verdict} Tk {expense.amount} for {expense.description}" + (f": {note}" if note else "."), "/expenses",
+    )
     db.commit()
     db.refresh(expense)
     return _out(expense, can_change=False, can_decide=False)
