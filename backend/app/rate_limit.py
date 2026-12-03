@@ -17,7 +17,8 @@ from app.security import DEVICE_COOKIE, decode_access_token, device_account, req
 WINDOW_SECONDS = 60
 # Per-IP limits. Behind Docker Desktop every client shows up as one gateway IP, so these are loose;
 # guessing one account's password is capped per account instead (used by auth_service, failed logins only).
-LIMITS = {"/api/auth/login": 60, "/api/auth/register": 30, "/api/": 300}
+LIMITS = {"/api/auth/login": 60, "/api/auth/register": 30, "/api/auth/verify-email": 60,
+          "/api/auth/password-reset": 30, "/api/": 300}
 # Per account and IP, so someone guessing from one IP can't lock the owner out from another.
 LOGIN_PER_ACCOUNT = 10
 # Per account across all IPs: caps guessing spread over many IPs. IPs the account logged in from before skip it,
@@ -26,6 +27,8 @@ LOGIN_PER_ACCOUNT_ALL_IPS = 100
 KNOWN_IPS_PER_ACCOUNT = 5
 # Per student, every attempt: each upload is virus-scanned and parsed, and refused ones don't count toward the version cap.
 UPLOADS_PER_USER = 30
+# Per user, review comments and replies together: each one is an alert and an email to everyone on the thesis.
+COMMENTS_PER_USER = 20
 # While Redis is down, wait this long before trying it again, so each request doesn't wait on a dead server.
 REDIS_RETRY_SECONDS = 10
 # Fallback store only: callers choose keys (IDs typed at login), so its size is capped.

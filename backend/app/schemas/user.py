@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, ValidationInfo, computed_field, field_validator
+from email_validator import EmailNotValidError, validate_email
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, computed_field, field_validator
 
 from app.config import settings
 from app.models.milestone import Phase
-from app.models.user import DELETION_DAYS, REVIEW_HOURS, Role
+from app.models.user import DELETION_DAYS, VERIFY_MINUTES, Role
 from app.passwords import MAX_PASSWORD, MIN_PASSWORD, PASSWORD_HINT, check_strength
 
 
@@ -14,26 +15,37 @@ MIN_REASON_CHARS, MAX_REASON_CHARS = 20, 2000
 
 # Sign-up is BRAC University only: students use the student domain, faculty the staff one.
 EMAIL_DOMAINS = {Role.student: "g.bracu.ac.bd", Role.faculty: "bracu.ac.bd"}
+# Fake addresses for testing, on the reserved .test top-level domain, so no real inbox can ever get their mail.
+# Sign-up takes them only while fake mail is on (settings.fake_mail_host); their mail goes to the mail catcher.
+TEST_EMAIL_DOMAINS = {Role.student: "g.bracu.test", Role.faculty: "bracu.test"}
+
+
+def email_domains(role: Role) -> list[str]:
+    return [EMAIL_DOMAINS[role]] + ([TEST_EMAIL_DOMAINS[role]] if settings.fake_mail_host else [])
 MAX_INITIALS = 10  # faculty only
 
 
 class SignupRoleOut(BaseModel):
     role: Role
     email_domain: str
+    test_email_domain: str | None  # only while fake mail is on
     needs_initials: bool
 
 
 class SignupOptionsOut(BaseModel):
     """What the sign-up form shows, from the same rules UserCreate enforces."""
 
-    roles: list[SignupRoleOut] = [
-        SignupRoleOut(role=r, email_domain=d, needs_initials=r == Role.faculty) for r, d in EMAIL_DOMAINS.items()
-    ]
+    # Built per request: whether fake mail is on can change (tests turn it on and off).
+    roles: list[SignupRoleOut] = Field(default_factory=lambda: [
+        SignupRoleOut(role=r, email_domain=d, test_email_domain=TEST_EMAIL_DOMAINS[r] if settings.fake_mail_host else None,
+                      needs_initials=r == Role.faculty)
+        for r, d in EMAIL_DOMAINS.items()
+    ])
+    verify_minutes: int = VERIFY_MINUTES
     min_password: int = MIN_PASSWORD
     max_password: int = MAX_PASSWORD
     password_hint: str = PASSWORD_HINT
     max_initials: int = MAX_INITIALS
-    review_hours: int = REVIEW_HOURS
 
 
 class DeletionReasonIn(BaseModel):
@@ -55,7 +67,7 @@ class UserCreate(BaseModel):
     # Coordinator is the single admin account from settings; nobody can sign up as one.
     # Declared before email so the email check can read it.
     role: Literal[Role.student, Role.faculty] = Role.student
-    email: EmailStr
+    email: str = Field(max_length=255)
     id_number: str
     # Stripped, so a name of only spaces (empty first name and avatar) is refused.
     full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -65,11 +77,19 @@ class UserCreate(BaseModel):
     @field_validator("email")
     @classmethod
     def university_email(cls, v: str, info: ValidationInfo) -> str:
-        domain = EMAIL_DOMAINS.get(info.data.get("role"))
-        if domain is None:
+        role = info.data.get("role")
+        if role not in EMAIL_DOMAINS:
             return v  # role itself failed validation and is reported on its own
-        if not v.lower().endswith("@" + domain):
-            raise ValueError(f"{info.data['role'].value.capitalize()} email must end with @{domain}")
+        fake = settings.fake_mail_host is not None
+        try:
+            # ASCII only: a non-ASCII address can't go in an email header, so it would never get its code or any alert.
+            # test_environment: lets the reserved .test domains through, only while fake mail catches them.
+            v = validate_email(v, check_deliverability=False, allow_smtputf8=False, test_environment=fake).normalized
+        except EmailNotValidError as exc:
+            raise ValueError(f"value is not a valid email address: {exc}") from None
+        domains = email_domains(role)
+        if not any(v.lower().endswith("@" + d) for d in domains):
+            raise ValueError(f"{role.value.capitalize()} email must end with {' or '.join('@' + d for d in domains)}")
         return v
 
     @field_validator("full_name")
@@ -122,35 +142,69 @@ class UserOut(BaseModel):
     deletion_pending: bool
     phase: Phase | None  # students only
     restart_pending: bool
-    review_hours: int = REVIEW_HOURS  # coordinator's decision window, for page text
     # The account's own scheduled deletion, if any, and the limits every delete form uses.
     deletion_executes_at: datetime | None  # None until the coordinator approves
     deletion_reason: str | None
-    deletion_by_coordinator: bool
     deletion_days: int = DELETION_DAYS
     min_reason_chars: int = MIN_REASON_CHARS
     max_reason_chars: int = MAX_REASON_CHARS
 
-    # The owner's own deletion, as the Account page words it: asked and waiting, approved by the coordinator,
-    # or scheduled by the coordinator unasked. None with no deletion pending.
+    # The owner's own deletion, as the Account page words it: asked and waiting, or approved by the coordinator.
+    # None with no deletion pending.
     @computed_field
     @property
-    def deletion_state(self) -> Literal["requested", "approved", "scheduled"] | None:
+    def deletion_state(self) -> Literal["requested", "approved"] | None:
         if not self.deletion_pending:
             return None
-        if self.deletion_executes_at is None:
-            return "requested"
-        return "scheduled" if self.deletion_by_coordinator else "approved"
-
-    @computed_field
-    @property
-    def coordinator_contact(self) -> str | None:
-        # Only with a deletion the coordinator scheduled: the owner is told to contact them before it runs.
-        return settings.admin_email if self.deletion_by_coordinator else None
+        return "requested" if self.deletion_executes_at is None else "approved"
 
 
-class RegistrationRequestOut(UserOut):
-    created_at: datetime
+class VerifyEmailIn(BaseModel):
+    """The sign-up's own ID and password, so only who registered can verify (or guess codes), under login's limits."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+    password: str = Field(max_length=1024)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ResendCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+    password: str = Field(max_length=1024)
+
+
+class PasswordChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return check_strength(v)
+
+
+class PasswordResetRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+
+
+class PasswordResetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return check_strength(v)
 
 
 class DeletionRequestOut(UserOut):

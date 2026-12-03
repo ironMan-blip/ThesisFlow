@@ -8,7 +8,7 @@ import { useAction } from "../useAction";
 // Student group (3 to 5 students): shown on the Thesis group page. onChange: membership changed, so the group's
 // thesis state (shared by members) must be fetched again.
 export default function GroupSection({ onChange }) {
-  const { refreshCounts } = useOutletContext();
+  const { refreshInbox } = useOutletContext();
   const [state, setState] = useState(null);
   const [leaving, setLeaving] = useState(false);
   const { busy, error, notice, setError, run } = useAction();
@@ -21,7 +21,7 @@ export default function GroupSection({ onChange }) {
   const act = (key, path, options, message) =>
     run(key, async () => {
       setState(await api(path, options));
-      refreshCounts();
+      refreshInbox();
       onChange?.();
       return message;
     });

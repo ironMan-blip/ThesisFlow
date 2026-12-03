@@ -130,11 +130,6 @@ def mine(db: Session, user: User) -> MyGroupOut:
     )
 
 
-def count_invitations(db: Session, user: User) -> int:
-    # Polled every 10s by the UI badge, so count in SQL.
-    return db.scalar(select(func.count()).select_from(Invitation).where(_live(), Invitation.invitee_id == user.id))
-
-
 def _cancel_invitations_to(db: Session, user_id: int, keep_id: int | None = None) -> None:
     query = update(Invitation).where(_live(), Invitation.invitee_id == user_id)
     if keep_id is not None:
@@ -337,3 +332,8 @@ def save_profile(db: Session, user: User, data: ProfileIn) -> ProfileOut:
     )
     db.commit()
     return get_profile(db, user)
+
+
+def count_invitations(db: Session, user: User) -> int:
+    # Part of the bell.s "waiting" list, polled every 30s, so count in SQL.
+    return db.scalar(select(func.count()).select_from(Invitation).where(_live(), Invitation.invitee_id == user.id))

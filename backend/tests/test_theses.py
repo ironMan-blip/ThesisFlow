@@ -79,7 +79,7 @@ def test_group_forms_when_the_supervisor_accepts(client, db):
     assert (flags["can_cancel"], flags["show_p1_registration"], flags["can_add_co_supervisor"]) == (True, False, False)
     assert add_co(client, s, auth(client, db, "co@x.com", Role.faculty)).status_code == 409  # only after forming
     assert ask(client, db, s, sup).status_code == 409  # one group at a time
-    assert client.get("/api/auth/me/counts", headers=sup).json() == {"theses": 1}
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {"theses": 1}
     assert answer(client, other_student, t["id"]) == 403
 
     assert answer(client, sup, t["id"]) == 204
@@ -87,7 +87,7 @@ def test_group_forms_when_the_supervisor_accepts(client, db):
     t = flags["thesis"]
     assert (t["status"], t["code"]) == ("formed", None)  # active, with a thesis ID, at P1 registration
     assert (flags["can_cancel"], flags["show_p1_registration"], flags["can_add_co_supervisor"]) == (False, True, True)
-    assert client.get("/api/auth/me/counts", headers=sup).json() == {"theses": 0}
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {}  # answered, so no longer waiting
     assert [x["id"] for x in client.get("/api/theses", headers=sup).json()] == [t["id"]]
     assert client.get("/api/theses", headers=s).status_code == 403
     assert client.get("/api/theses", headers=coord).status_code == 403  # the coordinator never sees theses
@@ -114,6 +114,8 @@ def test_co_supervisor_joins_a_formed_group_once_both_accept(client, db):
     assert add_co(client, s, co).status_code == 409  # one at a time
     assert [r["slot"] for r in client.get("/api/theses/requests", headers=co).json()] == ["co_supervisor"]
     assert [r["slot"] for r in client.get("/api/theses/requests", headers=sup).json()] == ["co_supervisor_approval"]
+    bell = lambda h: client.get("/api/notifications", headers=h).json()["items"][0]["title"]
+    assert (bell(co), bell(sup)) == ("Co-supervisor request", "Co-supervisor to approve")
 
     assert answer(client, co, tid) == 204
     t = mine(client, s)["thesis"]
@@ -147,7 +149,7 @@ def test_either_declining_the_co_supervisor_keeps_the_group(client, db):
 
     add_co(client, s, co)
     assert client.delete("/api/theses/mine/co-supervisor", headers=s).json()["thesis"]["co_supervisor"] is None
-    assert client.get("/api/auth/me/counts", headers=sup).json() == {"theses": 0}
+    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {}
 
 
 def test_a_stale_answer_never_approves_a_swapped_co_supervisor(client, db):
@@ -214,9 +216,12 @@ def test_missed_deadline_freezes_until_restart_at_p1(client, db):
     assert mine(client, s)["frozen_reason"] == "You asked to restart at P1"
     assert upload(client, s).status_code == 409
     close(db, Phase.P1)
-    assert client.get("/api/auth/me/counts", headers=coord).json()["restart_requests"] == 1
+    alert = client.get("/api/notifications", headers=coord).json()["items"][0]
+    assert (alert["title"], alert["link"]) == ("Restart request", "/restart-requests")
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {"restart_requests": 1}
     uid = client.get("/api/auth/restart-requests", headers=coord).json()[0]["id"]
     assert client.post(f"/api/auth/restart-requests/{uid}/approve", headers=coord).status_code == 200
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {}
     assert client.get("/api/auth/restart-requests", headers=coord).json() == []
 
     # Approved, but the fresh start waits for the next semester.
@@ -439,21 +444,21 @@ def test_faculty_who_accepted_a_group_are_kept_until_its_thesis_ends(client, db)
     ask_delete = lambda h: client.post("/api/auth/me/deletion-request", headers=h, json=REASON).status_code
 
     ask(client, db, s, sup)
-    assert schedule(sup) == 200  # a request they haven't accepted doesn't keep them
+    assert ask_delete(sup) == 200  # a request they haven't accepted doesn't keep them
     assert unschedule(sup) == 200
     tid = mine(client, s)["thesis"]["id"]
     assert answer(client, sup, tid) == 204
     assert ask_delete(sup) == schedule(sup) == 409  # not by themselves, not by the coordinator
 
     add_co(client, s, co)
-    assert schedule(co) == 200  # only invited
+    assert ask_delete(co) == 200  # only invited
     assert unschedule(co) == 200
     assert answer(client, co, tid) == 204
     assert ask_delete(co) == schedule(co) == 409  # accepted, even before the supervisor agrees
 
     db.get(Thesis, tid).status = ThesisStatus.completed  # passed
     db.flush()
-    assert ask_delete(co) == 200 and schedule(sup) == 200
+    assert ask_delete(co) == 200 and schedule(sup) == 204  # the coordinator's delete runs at once
 
 
 def test_a_deletion_drops_requests_not_yet_accepted(client, db):
@@ -464,7 +469,8 @@ def test_a_deletion_drops_requests_not_yet_accepted(client, db):
     form_group(client, db, s2, sup2)
     add_co(client, s2, f)
     fid = me(client, f)["id"]
-    assert client.post(f"/api/auth/accounts/{fid}/deletion", headers=coord, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=f, json=REASON).status_code == 200
+    assert client.post(f"/api/auth/deletion-requests/{fid}/approve", headers=coord).status_code == 200
 
     s3 = auth(client, db, "s3@x.com")
     assert fid not in [p["id"] for p in mine(client, s3)["faculty_choices"]]
@@ -490,7 +496,7 @@ def test_a_frozen_group_takes_no_new_co_supervisor(client, db):
 
 
 def test_faculty_pages_use_the_same_queries_for_any_number_of_theses(client, db, timelines):
-    # The Theses page and the badge poll once ran several queries per thesis.
+    # The Theses page and a poll once ran several queries per thesis.
     sup = auth(client, db, "many@x.com", Role.faculty)
     queries = [0]
     event.listen(engine, "before_cursor_execute", count := lambda *a: queries.__setitem__(0, queries[0] + 1))
@@ -505,7 +511,7 @@ def test_faculty_pages_use_the_same_queries_for_any_number_of_theses(client, db,
 
     def cost():
         out = []
-        for path in ("/api/theses", "/api/auth/me/counts"):
+        for path in ("/api/theses", "/api/notifications"):
             queries[0] = 0
             assert client.get(path, headers=sup).status_code == 200
             out.append(queries[0])

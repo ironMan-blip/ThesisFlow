@@ -1,4 +1,6 @@
+import smtplib
 from datetime import datetime, timedelta, timezone
+from email.utils import parseaddr
 
 import pytest
 from sqlalchemy import delete, select
@@ -7,9 +9,11 @@ from app.config import settings
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.notification import EmailOutbox, Notification
 from app.models.user import Role, User
-from app.services import notification_service
+from app.models.thesis import Thesis
+from app.services import notification_service, progress_service
 from app.services.progress_service import current_semester_id
 from tests import helpers
+from tests.conftest import CODE
 from tests.helpers import auth, me, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
@@ -20,6 +24,46 @@ def supervised_student(client, db, email):
     out = helpers.supervised_student(client, db, email)
     db.execute(delete(Notification))
     return out
+
+
+def fake_smtp(monkeypatch, send=None, connect=None, backup=None):
+    """Stand in for the SMTP servers; returns the messages they accept, each marked with .via (the host).
+    send/connect are the primary's failures; backup, when given, sets up a backup server with its own {send, connect}."""
+    sent = []
+    behaviour = {"smtp.test": {"send": send, "connect": connect}, "backup.test": backup or {}}
+
+    class FakeSMTP:
+        def __init__(self, host, *a, **kw):
+            self.host = host
+            fail = behaviour[host].get("connect")
+            fail and fail()
+
+        def starttls(self, **kw):
+            pass
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            fail = behaviour[self.host].get("send")
+            fail and fail()
+            msg.via = self.host
+            sent.append(msg)
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_backup_host", "backup.test" if backup is not None else None)
+    monkeypatch.setattr(notification_service.smtplib, "SMTP", FakeSMTP)
+    return sent
+
+
+def to(msg):
+    return parseaddr(msg["To"])[1]
 
 
 def _inbox(client, h):
@@ -82,6 +126,19 @@ def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
     assert _titles(client, h) == []
 
 
+def test_batched_thesis_standings_match_one_at_a_time(client, db):
+    supervised_student(client, db, "a@x.com")
+    h, _ = supervised_student(client, db, "b@x.com")
+    upload(client, h)  # one group submitted, one not: both group-milestone branches
+    theses = db.scalars(select(Thesis)).all()
+    batch = progress_service.thesis_standings(db, theses)
+    for t in theses:
+        one = progress_service.thesis_standing(db, t)
+        assert (batch[t.id].template, batch[t.id].group_milestone, batch[t.id].frozen) == (
+            one.template, one.group_milestone, one.frozen
+        )
+
+
 def test_deadline_change_tells_the_groups_held_to_it(client, db):
     h, _ = supervised_student(client, db, "s@x.com")
     coordinator = auth(client, db, "c@x.com", Role.coordinator)
@@ -106,38 +163,32 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     owners = {o.notification.user_id for o in rows}
     assert student_id in owners and sup_id not in owners
 
-    sent = []
+    def fail():
+        raise smtplib.SMTPDataError(550, b"message rejected")
 
-    class Ok:
-        def raise_for_status(self):
-            pass
-
-    def fail(*a, **kw):
-        raise RuntimeError("Brevo down")
-
-    monkeypatch.setattr(settings, "brevo_api_key", "test-key")
-    monkeypatch.setattr(notification_service.httpx, "post", fail)
-    notification_service.send_emails(db)
-    assert {(r.sent_at, r.attempts, r.last_error) for r in rows} == {(None, 1, "Brevo down")}
-
-    # Brevo unreachable: the round stops after one try and no email loses an attempt to the outage.
-    calls = []
-
-    def down(*a, **kw):
+    def down():
         calls.append(1)
-        raise notification_service.httpx.ConnectError("no route")
+        raise ConnectionRefusedError("no route")
 
-    monkeypatch.setattr(notification_service.httpx, "post", down)
+    fake_smtp(monkeypatch, send=fail)
+    notification_service.send_emails(db)
+    assert {(r.sent_at, r.attempts) for r in rows} == {(None, 1)} and all("message rejected" in r.last_error for r in rows)
+
+    # Server unreachable: the round stops after one try and no email loses an attempt to the outage.
+    calls = []
+    fake_smtp(monkeypatch, connect=down)
     notification_service.send_emails(db)
     assert len(calls) == 1 and {r.attempts for r in rows} == {1}
 
-    monkeypatch.setattr(notification_service.httpx, "post", lambda url, **kw: sent.append(kw["json"]) or Ok())
+    sent = fake_smtp(monkeypatch)
     notification_service.send_emails(db)
     notification_service.send_emails(db)  # nothing left: each email goes once
     assert len(sent) == len(rows) and all(r.sent_at for r in rows)
-    assert ("s@x.com", "New comment on General (v1)") in [(m["to"][0]["email"], m["subject"]) for m in sent]
-    # Emails go out from ThesisFlow's sender, so they carry no text a user wrote (a link in a comment stays in the app).
-    assert not any("evil.example" in m["textContent"] or "My thesis" in m["textContent"] for m in sent)
+    assert ("s@x.com", "New comment on General (v1)") in [(to(m), m["Subject"]) for m in sent]
+    # Emails carry the alert's details, but from ThesisFlow's sender a link a user wrote is removed.
+    texts = [m.get_body(("plain",)).get_content() for m in sent]
+    assert any("Read [link removed, see ThesisFlow]" in t for t in texts)
+    assert not any("evil.example" in m.as_string() for m in sent)
 
 
 def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
@@ -154,3 +205,101 @@ def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
     assert res.status_code == 201, res.json()
     assert _titles(client, h)[0] == "Meeting logged"
     assert _titles(client, sup) == ["Supervision request"]  # not told about their own log
+
+
+def test_account_events_reach_the_user(client, db, monkeypatch):
+    # The sign-up code and deletion steps (F1-F3) reach the account owner; a deleted or pending user only by email.
+    sent = fake_smtp(monkeypatch)
+    coord = auth(client, db, "coord@b.com", Role.coordinator)
+    body = {"email": "a@g.bracu.ac.bd", "id_number": "22222222", "full_name": "A", "password": "Password123", "role": "student"}
+
+    verify = {"id_number": "22222222", "password": "Password123", "code": CODE}
+
+    client.post("/api/auth/register", json=body)
+    notification_service.send_emails(db)
+    assert [(to(m), m["Subject"]) for m in sent] == [("a@g.bracu.ac.bd", f"Your ThesisFlow verification code: {CODE}")]
+    assert f"Your ThesisFlow verification code is {CODE}." in sent[0].get_body(("plain",)).get_content()
+    assert client.post("/api/auth/verify-email", json=verify).json()["approved"] is True  # no coordinator step
+    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so the code isn't kept
+
+    h = auth(client, db, "s@x.com")
+    sid = me(client, h)["id"]
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post(f"/api/auth/deletion-requests/{sid}/approve", headers=coord)
+    client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
+    assert _titles(client, h) == [
+        "Your account deletion was cancelled",
+        "Your account deletion was approved",
+        "Your account deletion request was rejected",
+    ]
+    sent.clear()
+    notification_service.send_emails(db)
+    approved = next(m for m in sent if m["Subject"] == "Your account deletion was approved")
+    # Both forms link to the alert's own page in the app.
+    text, html = (approved.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    assert text.strip().endswith(f"{settings.app_url}/account") and f'href="{settings.app_url}/account"' in html
+
+    # The coordinator's own delete runs at once; the owner gets the reason by email.
+    assert client.post(f"/api/auth/accounts/{sid}/deletion", headers=coord, json=helpers.REASON).status_code == 204
+    sent.clear()
+    notification_service.send_emails(db)
+    assert [(to(m), m["Subject"]) for m in sent] == [("s@x.com", "Your ThesisFlow account was deleted")]
+    assert helpers.REASON["reason"] in sent[0].get_body(("plain",)).get_content()
+    # Each of the user's requests alerts the coordinator in the bell, not only the sidebar badge.
+    assert _titles(client, coord) == ["Account deletion request"] * 2
+
+
+def test_backup_server_takes_over(client, db, monkeypatch):
+    # Two students, so each round has two emails: a down primary is tried once, then skipped for the round.
+    users = [db.get(User, me(client, auth(client, db, f"s{i}@x.com"))["id"]) for i in range(2)]
+    rows = lambda: db.scalars(select(EmailOutbox)).all()
+
+    def notify():
+        notification_service.notify(db, users, "Test alert", "body")
+        db.commit()
+
+    calls = []
+
+    def down():
+        calls.append(1)
+        raise ConnectionRefusedError("no route")
+
+    def reject():
+        raise smtplib.SMTPDataError(550, b"5.7.1 message rejected")
+
+    def quota():
+        calls.append(1)
+        raise smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded")
+
+    for primary in ({"connect": down}, {"send": reject}, {"send": quota}):
+        db.execute(delete(EmailOutbox))
+        notify()
+        calls.clear()
+        sent = fake_smtp(monkeypatch, backup={}, **primary)
+        notification_service.send_emails(db)
+        assert [m.via for m in sent] == ["backup.test", "backup.test"]
+        assert all(r.sent_at and r.attempts == 0 for r in rows())
+        assert len(calls) <= 1  # a server that is down is tried once per round, not once per email
+
+    # Both down: nothing sent and no email loses a try.
+    db.execute(delete(EmailOutbox))
+    notify()
+    sent = fake_smtp(monkeypatch, connect=down, backup={"connect": down})
+    notification_service.send_emails(db)
+    assert sent == [] and {(r.sent_at, r.attempts) for r in rows()} == {(None, 0)}
+
+
+def test_codes_go_out_before_a_backlog_of_alerts(client, db, monkeypatch):
+    # Sign-up and reset codes expire: a flood of alerts queued first must not hold them past their window.
+    h, _ = supervised_student(client, db, "s@x.com")
+    user = db.get(User, me(client, h)["id"])
+    monkeypatch.setattr(notification_service, "EMAIL_BATCH", 3)
+    for i in range(3):
+        notification_service.notify(db, [user], f"Alert {i}", "body")
+    notification_service.email_without_account(db, "new@x.com", "New", "Your code")
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert [m["Subject"] for m in sent] == ["Your code", "Alert 0", "Alert 1"]

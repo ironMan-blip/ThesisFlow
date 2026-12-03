@@ -206,7 +206,7 @@ def test_budget_cap_warns_then_refuses(client, db):
 def test_only_the_supervisor_decides_and_a_decision_is_final(client, db):
     s, sup, co, tid = group(client, db, co=True)
     eid = add(client, s, 200).json()["expenses"][0]["id"]
-    assert client.get("/api/auth/me/counts", headers=sup).json()["expenses"] == 1
+    assert client.get("/api/notifications", headers=sup).json()["waiting"]["expenses"] == 1
 
     assert listing(client, co, tid).json()["expenses"][0]["can_decide"] is False  # a co-supervisor reads only
     assert decide(client, co, eid).status_code == 403
@@ -228,7 +228,7 @@ def test_only_the_supervisor_decides_and_a_decision_is_final(client, db):
 
     eid2 = add(client, s, 80).json()["expenses"][0]["id"]
     assert decide(client, sup, eid2).json()["status"] == "approved"
-    assert "expenses" not in client.get("/api/auth/me/counts", headers=sup).json()
+    assert "expenses" not in client.get("/api/notifications", headers=sup).json()["waiting"]
     b = mine(client, s)["budget"]
     assert (b["approved"], b["pending"]) == (80, 0)
 

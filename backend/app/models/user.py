@@ -22,13 +22,25 @@ ROLE_TOOLS = {
     Role.student: ["thesis", "teammates", "proposal", "review", "deadlines", "meetings", "expenses", "novelty", "account"],
     Role.faculty: ["theses", "review", "deadlines", "meetings", "expenses", "novelty", "account"],
     # Semesters (deadlines and the rollover) and accounts only: the coordinator never sees individual theses.
-    Role.coordinator: ["deadlines", "accounts", "registration_requests", "deletion_requests", "restart_requests", "allocation", "expense_budget", "novelty"],
+    Role.coordinator: ["deadlines", "accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget", "novelty"],
 }
 
-# The coordinator has this long to decide a sign-up or an account deletion request.
-REVIEW_WINDOW = timedelta(hours=48)
-REVIEW_HOURS = REVIEW_WINDOW // timedelta(hours=1)
-# Every delete (an account, a proposal version) waits this long after it is asked for; only the coordinator can cancel it.
+# A sign-up must verify its email within this long of registering, else it lapses and its email and ID are free again.
+# Fixed from registering, so asking for new codes can't keep it alive (or keep guessing) forever.
+VERIFY_WINDOW = timedelta(minutes=30)
+VERIFY_MINUTES = VERIFY_WINDOW // timedelta(minutes=1)
+# Wrong codes a sign-up may enter in all; then it waits out VERIFY_WINDOW. A 6-digit code allows 1 in 100,000 odds.
+MAX_WRONG_CODES = 10
+# A new code can be asked for this long after the last one.
+RESEND_AFTER = timedelta(seconds=60)
+# A forgot-password code works this long after it is sent.
+RESET_WINDOW = timedelta(minutes=30)
+RESET_MINUTES = RESET_WINDOW // timedelta(minutes=1)
+# Wrong reset codes (MAX_WRONG_CODES) count across codes and only start over this long after the latest code was sent,
+# so asking for new codes can't buy more guesses: at most MAX_WRONG_CODES a day per account.
+RESET_LOCKOUT = timedelta(days=1)
+# A delete the account owner asks for (or a proposal version) waits this long once approved; only the coordinator can cancel it.
+# The coordinator's own account deletes run at once.
 DELETION_DELAY = timedelta(days=7)
 DELETION_DAYS = DELETION_DELAY.days
 
@@ -47,15 +59,24 @@ class User(Base):
     # Part of every token's stamp (security.session_stamp); logging out bumps it, ending all of this person's sessions.
     session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"))
-    # Sign-ups start unapproved and cannot log in until the coordinator approves them.
+    # Sign-ups start unapproved and are approved the moment they enter their emailed code.
     approved: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # Set when the account's deletion is asked for (by the user or the coordinator).
+    # Sign-up email verification: the code goes to the email, and entering it approves the account.
+    # Accounts made any other way (coordinator, seed) are verified when made.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_code_hash: Mapped[str | None] = mapped_column(String(64))  # the latest code only; see auth_service
+    verification_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # wrong codes, in all
+    # Forgot password: the latest emailed reset code (keyed hash), when it was sent, and wrong codes since the window began.
+    reset_code_hash: Mapped[str | None] = mapped_column(String(64))
+    reset_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reset_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Set when the account owner asks for its deletion.
     deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Set when the coordinator approves (or schedules it themselves): only then does the DELETION_DELAY clock start.
+    # Set when the coordinator approves: only then does the DELETION_DELAY clock start.
     deletion_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_reason: Mapped[str | None] = mapped_column(Text)
-    deletion_requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     # Students only. The current thesis group (pending or active); faculty are linked from the thesis row instead.
     thesis_id: Mapped[int | None] = mapped_column(ForeignKey("theses.id", ondelete="SET NULL", use_alter=True, name="users_thesis_id_fkey"))
@@ -89,6 +110,11 @@ class User(Base):
         return "".join(p[0] for p in self.full_name.split()[:2]).upper()
 
     @property
+    def request_expires_at(self) -> datetime:
+        """Unapproved (so unverified) sign-ups only: when the request lapses, VERIFY_WINDOW from registering."""
+        return self.created_at + VERIFY_WINDOW
+
+    @property
     def restart_pending(self) -> bool:
         return self.restart_requested_at is not None
 
@@ -99,7 +125,3 @@ class User(Base):
     @property
     def deletion_executes_at(self) -> datetime | None:
         return self.deletion_approved_at and self.deletion_approved_at + DELETION_DELAY
-
-    @property
-    def deletion_by_coordinator(self) -> bool:
-        return self.deletion_pending and self.deletion_requested_by_id != self.id

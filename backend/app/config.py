@@ -24,10 +24,27 @@ class Settings(BaseSettings):
     # Virus scanner for uploads (app.virus_scan). Not a secret: clamd has no host port.
     clamav_host: str = "clamav"
     clamav_port: int = 3310
-    # Notification emails (F14). Without a key they are only logged, so the app works without Brevo.
-    brevo_api_key: str | None = None
-    # Must be a sender verified in Brevo; defaults to the coordinator's address.
-    email_sender: str | None = None
+    # Notification emails (F14) over SMTP (STARTTLS). Each email tries the primary server, then the backup.
+    # E.g. Gmail with an app password as primary and Brevo's free SMTP relay as backup.
+    # Without SMTP_HOST no email is sent; the bell still has every alert.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    # From address; defaults to the user. Gmail needs its own address (or an alias); Brevo a sender verified there.
+    smtp_sender: str | None = None
+    smtp_backup_host: str | None = None
+    smtp_backup_port: int = 587
+    smtp_backup_user: str | None = None
+    smtp_backup_password: str | None = None
+    smtp_backup_sender: str | None = None
+    # Fake mail for testing: a mail catcher (Mailpit in docker-compose) that keeps every email it gets and sends none on.
+    # Set, it lets sign-up take the fake domains (schemas.user.TEST_EMAIL_DOMAINS), and every email to a .test address
+    # goes here instead of the SMTP servers above. Unset, .test addresses get no email at all.
+    fake_mail_host: str | None = None
+    fake_mail_port: int = 1025
+    # Where users open the app; emails link here. Not a secret.
+    app_url: str = "http://localhost:5174"
     jwt_expire_minutes: int = 60 * 24
     upload_dir: str = "uploads"
     max_upload_mb: int = 20

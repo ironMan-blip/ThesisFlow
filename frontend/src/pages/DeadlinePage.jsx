@@ -163,10 +163,10 @@ export default function DeadlinePage() {
               <li key={`${data.semester_id}-${m.phase}`} className={`card bg-base-100 shadow-xs relative p-6 ${m.mine ? "ring-2 ring-teal-600/40" : "ring-1 ring-base-300"}`}>
                 <span className={`absolute -left-[31px] top-8 size-3 rounded-full ring-4 ring-zinc-50 ${dot}`} aria-hidden="true" />
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-semibold">{m.phase}</h2>
                     <span className={`badge badge-sm ${tone}`}>{m.status_label}</span>
-                    {m.semester_name && <span className="badge badge-sm badge-soft">For {m.semester_name}</span>}
+                    {m.semester_name && <span className="text-xs text-zinc-500">{m.semester_name}</span>}
                     {m.mine && <span className="badge badge-sm badge-primary">Your phase</span>}
                   </div>
                   {m.countdown_to && (
@@ -191,12 +191,9 @@ export default function DeadlinePage() {
                 {m.submission_status && (
                   <p className="mt-4 rounded-lg bg-zinc-50 px-3 py-2 text-sm ring-1 ring-zinc-200/70 ring-inset">
                     {m.submitted_at ? <>Submitted {when(m.submitted_at)}</> : "Not submitted yet"}
-                    {m.submission_status === "late" && (
-                      <span className="font-medium text-red-700">
-                        {" "}· {m.late_days} late {m.late_days === 1 ? "day" : "days"} · −{m.penalty_percent}%
-                      </span>
+                    {m.submission_label && (
+                      <span className={`font-medium ${m.submission_status === "late" ? "text-red-700" : "text-teal-800"}`}> · {m.submission_label}</span>
                     )}
-                    {m.submission_status === "on_time" && <span className="font-medium text-teal-800"> · On time</span>}
                   </p>
                 )}
 

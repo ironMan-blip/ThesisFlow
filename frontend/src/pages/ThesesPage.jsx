@@ -44,7 +44,7 @@ function Requests({ requests, decide, busy }) {
 }
 
 export default function ThesesPage() {
-  const { refreshCounts } = useOutletContext();
+  const { refreshInbox } = useOutletContext();
   const [theses, setTheses] = useState(null);
   const [requests, setRequests] = useState([]);
   const [capacity, setCapacity] = useState(null);
@@ -68,7 +68,7 @@ export default function ThesesPage() {
     } finally {
       await load(); // a refused, stale request shows its current state
     }
-    refreshCounts();
+    refreshInbox();
     return `${r.group_name ?? memberNames(r)}: request ${accept ? "accepted" : "declined"}.`;
   });
 
@@ -86,7 +86,7 @@ export default function ThesesPage() {
       await api(approve ? `${url}/approve` : url, { method: approve ? "POST" : "DELETE" });
     } finally {
       await load(); // an expired request shows its current state
-      refreshCounts();
+      refreshInbox();
     }
     return `${t.code ?? "The thesis"}: title change ${approve ? "approved" : "rejected"}.`;
   });

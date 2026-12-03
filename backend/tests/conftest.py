@@ -15,6 +15,7 @@ from app import rate_limit, virus_scan
 from app.main import app
 from app.models.milestone import MilestoneTemplate, Phase
 from app.models.semester import Semester
+from app.services import auth_service
 from app.services.progress_service import current_semester_id
 
 # Tests use a separate database so they never touch dev data.
@@ -57,6 +58,18 @@ def upload_dir(tmp_path, monkeypatch):
 def no_virus_scanner(monkeypatch):
     # clamd is an outside service: tests treat every file as clean, except tests/test_virus_scan.py, which uses it.
     monkeypatch.setattr(virus_scan, "scan", lambda path: None)
+
+
+CODE = "123456"  # every sign-up's verification code in tests
+
+
+@pytest.fixture(autouse=True)
+def no_real_email(monkeypatch):
+    # .env may hold a real SMTP server: tests never reach it. Tests about sending set their own (notification tests'
+    # fake_smtp), or turn fake mail on.
+    for name in ("smtp_host", "smtp_backup_host", "fake_mail_host"):
+        monkeypatch.setattr(settings, name, None)
+    monkeypatch.setattr(auth_service, "new_code", lambda: CODE)
 
 
 @pytest.fixture(autouse=True)

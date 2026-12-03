@@ -32,7 +32,7 @@ from app.models.thesis import FORMED, Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.proposal import TitleChangeOut
 from app.schemas.thesis import MyThesisOut, PersonOut, SupervisionRequestOut, ThesisDetailOut, ThesisOut, ThesisRequestIn
-from app.services import group_service, progress_service, semester_service, supervision_service
+from app.services import group_service, notification_service, progress_service, semester_service, supervision_service
 
 
 def faculty(db: Session) -> list[User]:
@@ -176,6 +176,11 @@ def add_co_supervisor(db: Session, user: User, co_supervisor_id: int) -> MyThesi
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Co-supervisor must be a different faculty member")
     thesis.clear_co_supervisor()
     thesis.co_supervisor = co
+    group = thesis.group_name or "A group"
+    notification_service.notify(db, [co], "Co-supervisor request", f"{group} asked you to co-supervise their thesis.", "/theses")
+    notification_service.notify(
+        db, [thesis.supervisor], "Co-supervisor to approve", f"{group} named {co.full_name} as co-supervisor.", "/theses"
+    )
     db.commit()
     return mine(db, user)
 
@@ -241,11 +246,6 @@ def requests_for(db: Session, member: User) -> list[SupervisionRequestOut]:
             )
         )
     return out
-
-
-def count_requests(db: Session, member: User) -> int:
-    # Polled every 10s by the UI badge, so count in SQL.
-    return db.scalar(_requests(member).with_only_columns(func.count()))
 
 
 def decide(db: Session, member: User, thesis_id: int, accept: bool, co_supervisor_id: int | None = None) -> None:
@@ -344,3 +344,8 @@ def drop_requests_to(db: Session, member: User) -> None:
         t.clear_co_supervisor()
     supervision_service.drop_asked(db, member)  # groups asking them move on to their next choice, or the queue
 
+
+
+def count_requests(db: Session, member: User) -> int:
+    # Part of the bell.s "waiting" list, polled every 30s, so count in SQL.
+    return db.scalar(_requests(member).with_only_columns(func.count()))

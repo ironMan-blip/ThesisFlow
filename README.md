@@ -2,9 +2,9 @@
 
 A web platform for running undergraduate theses, built for CSE470 (Software Engineering) at BRAC University.
 
-ThesisFlow brings the thesis process into one place: students submit their proposals and track deadlines, faculty sign up and review work, and a single coordinator runs the course (approves sign-ups, sets phase deadlines, cancels scheduled deletions). The full requirements are in `docs/470_srs_g7.pdf`.
+ThesisFlow brings the thesis process into one place: students submit their proposals and track deadlines, faculty sign up and review work, and a single coordinator runs the course (manages accounts, sets phase deadlines, decides deletion requests). The full requirements are in `docs/470_srs_g7.pdf`.
 
-**Stack:** FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 (pgvector), React + Vite + Tailwind, all run with Docker Compose.
+**Stack:** FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 (pgvector), React + Vite + Tailwind + daisyUI, all run with Docker Compose.
 
 ## Feature list
 
@@ -13,7 +13,6 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 **Roles and navigation**
 - Three roles: student, faculty, coordinator (exactly one, created from `.env`).
 - Each role sees only its own tools; the API returns the tool list.
-- Count badges on tools with waiting work (registration, deletion, restart, supervision requests).
 - Fixed sidebar on desktop, slide-out drawer on phones.
 - Dashboard "up next" panel: waiting requests to decide, else the nearest deadline with time left.
 - Each page's rules fold away under a "How this works" toggle; on long pages, success and error messages float at the bottom of the screen and can be dismissed.
@@ -22,10 +21,12 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Sign up as student or faculty with name, email, 8-digit ID number and password (faculty also give unique initials). Students must use a `@g.bracu.ac.bd` email, faculty a `@bracu.ac.bd` one.
 - Strong password rules; case-insensitive unique email; unique ID number.
 - Log in with ID number + password; session in an HttpOnly cookie (24 h default), CSRF-guarded by an `X-ThesisFlow` header; login and sign-up refuse cross-site requests.
-- Coordinator approves or rejects every new sign-up; unapproved accounts cannot log in.
-- Waiting sign-ups expire after 48 h, so the same email can register again.
-- Every delete (an account or a proposal version) needs a written reason and the coordinator's approval. The delete then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it.
-- Coordinator **Accounts** page: list, filter by role, search by ID prefix, schedule an account for deletion (with a reason).
+- Every sign-up verifies its email with a 6-digit code; the right code approves the account at once and logs in. Unverified sign-ups cannot log in.
+- Change your password under **Account** (needs the current one); forgot it? **Forgot password?** on the login page emails a 6-digit reset code (30 min; 10 wrong tries a day). Either way every older session ends.
+- Unverified sign-ups lapse after 30 min, undecided ones 48 h after verifying (and are told by email); either way the same email can register again.
+- Fake mail for testing: `.test` addresses (all seed accounts, and sign-ups at `@g.bracu.test` / `@bracu.test`) get their mail in a fake inbox, Mailpit at http://localhost:8025, never a real one.
+- A delete the owner asks for (an account or a proposal version) needs a written reason and the coordinator's approval. It then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it. The coordinator's own account deletes run at once.
+- Coordinator **Accounts** page: list, filter by role, search by ID prefix, delete an account at once (with a reason, emailed to the owner).
 - Deleting a user keeps their thesis, proposal versions and PDFs as an archive.
 - The coordinator, and faculty who accepted a group whose thesis isn't completed or dropped, cannot be deleted.
 
@@ -62,7 +63,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - A new upload starts at "Awaiting review"; older versions keep their decision and comments.
 
 **Notifications**
-- Bell with unread alerts for every role; each alert can also be emailed (title only) through Brevo.
+- Bell with unread alerts for every role; each alert can also be emailed (title and link only) over SMTP, e.g. free Gmail.
 - Alerts for uploads, reviews, comments, deadlines, expenses, group invites, meetings and supervisor requests, plus deadline reminders.
 
 **Expenses**
@@ -143,8 +144,13 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | `ADMIN_PASSWORD` | required | Coordinator password. Set again on every backend start. |
 | `SEED_PASSWORD` | none | Password for the seed accounts. Only `app.seed` needs it. |
 | `MAX_UPLOAD_MB` | `20` | Largest proposal PDF allowed. |
-| `BREVO_API_KEY` | none | Brevo API key for notification emails. Without it, emails are only logged. |
-| `EMAIL_SENDER` | `ADMIN_EMAIL` | Sender address for those emails; must be verified in Brevo. |
+| `SMTP_HOST` | none | Primary SMTP server for notification emails (STARTTLS), e.g. `smtp.gmail.com`. Without it, emails are only logged. |
+| `SMTP_PORT` | `587` | Primary SMTP port. |
+| `FAKE_MAIL_HOST` / `FAKE_MAIL_PORT` | none (compose: `mailpit`), `1025` | Mail catcher for `.test` addresses (fake mail for testing). Set, sign-up also takes `@g.bracu.test` (students) and `@bracu.test` (faculty). |
+| `SMTP_USER` / `SMTP_PASSWORD` | none | Primary SMTP login. For Gmail: the address and an [app password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification). |
+| `SMTP_SENDER` | `SMTP_USER` | Primary From address. Gmail only allows your own address or its aliases. |
+| `SMTP_BACKUP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_SENDER` | none, `587` | Backup SMTP server, used for any email the primary fails to send, e.g. Brevo's free relay `smtp-relay.brevo.com` with its SMTP login and key and a sender verified in Brevo. |
+| `APP_URL` | `http://localhost:5174` | Where users open the app; emails link here. |
 | `OPENALEX_MAILTO` | none | Optional. A contact email sent to OpenAlex so the weekly novelty check gets its faster "polite pool". Leave it out of shared demos: it names a person. |
 | `JWT_EXPIRE_MINUTES` | `1440` | How long a login lasts (24 hours). |
 
@@ -156,9 +162,9 @@ There are three roles. Each one sees only its own tools in the navigation and on
 |------|-------|
 | Student | Thesis group, Proposal, Proposal review, Deadlines, Account |
 | Faculty | Theses, Proposal review, Deadlines, Account |
-| Coordinator | Deadlines, Accounts, Registration requests, Deletion requests, Restart requests |
+| Coordinator | Deadlines, Accounts, Deletion requests, Restart requests |
 
-Tools with waiting work (registration, deletion, restart or supervision requests) show a count badge in the nav and on the dashboard. The top of the dashboard shows what matters now: if requests wait for a decision, a link to the first one; otherwise the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
+Waiting work (deletion, restart, supervision, title change and expense requests, invitations, new related papers) reaches the user as a notification in the bell. The bell also has a "Waiting for you" list (`waiting` in `GET /api/notifications`), counted from the live data, so open work stays there until it is done, even after its alert is read; the red count is unread alerts plus waiting items. The top of the dashboard shows the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
 
 Supervisor and panel member are not account roles. A supervisor is a faculty user linked to a thesis group; panel members will be linked to a defense.
 
@@ -172,27 +178,29 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Login sets the JWT (valid 24 hours by default) as an HttpOnly, `SameSite=Strict` cookie (`tf_session`, path `/api`), so page scripts can't read it. The response body also carries the token for Swagger and API clients, which send it as `Authorization: Bearer`. Writes signed only by the cookie must carry `X-ThesisFlow: 1`, a header another site can't add (CSRF); without it they get a 403. Login and sign-up run before any session exists, so they refuse requests a browser marks as sent from another site (`Sec-Fetch-Site`); API clients send no such header and pass.
 - **Coordinator account:** there is exactly one. It is created from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_ID_NUMBER` / `ADMIN_PASSWORD` when the backend starts, and its password is reset to `ADMIN_PASSWORD` if it changed. Changing `ADMIN_ID_NUMBER` or `ADMIN_EMAIL` updates that same account; it never adds a second one.
 
-### 2. Registration approval
+### 2. Registration and email verification
 
-- Every new account (student or faculty) starts **unapproved** and cannot log in. Login with the right password shows "waiting for coordinator approval", or that the request expired after 48 hours with no decision (register again).
-- Registering with an ID number or email that is taken or still waiting gives one shared message, so sign-up can't reveal who has an account. The real applicant learns the status by logging in.
-- The coordinator sees all waiting sign-ups under **Registration requests** and approves or rejects each one.
-- Rejecting deletes the request, so that email can register again.
-- Registering again with the same email while the request is still waiting is refused. If the coordinator has not decided within **48 hours**, a new sign-up replaces the old request.
+- Every new account (student or faculty) starts **unapproved** and cannot log in.
+- **Email verification:** registering emails a 6-digit code, and the page asks for it (`POST /api/auth/verify-email` with the ID number, password and code). The right code **approves the account at once** and the page logs straight in; there is no coordinator step. The code works until the sign-up lapses, **30 minutes** after registering; **Send a new code** (`POST /api/auth/verify-email/resend`) replaces it, at most once a minute. After **10 wrong codes** in all, the sign-up waits out its 30 minutes. Both calls need the password and count toward the login limits, so they can't be used to guess it. Only a keyed hash of the latest code is stored, and the code email is sent at once and dropped from the outbox once sent.
+- Login with the right password before verifying opens the code form, or says the sign-up lapsed (register again).
+- Registering with an ID number or email that is taken or still waiting for its code gives one shared message, so sign-up can't reveal who has an account. The real applicant learns the status by logging in.
+- **Change password:** under **Account**, with the current password (`PUT /api/auth/password`, under the login limits). Every other session ends; this browser gets a fresh one. The coordinator's password is `ADMIN_PASSWORD` in `.env` and can't be changed here.
+- **Forgot password:** **Forgot password?** on the login page. `POST /api/auth/password-reset` with the ID number emails a 6-digit code to the account's address and always answers the same, so it can't reveal which IDs exist. `POST /api/auth/password-reset/confirm` with the ID, code and new password sets it and ends every session. A code works 30 minutes; a new one at most once a minute. Wrong codes count across codes: after 10, no new code is sent until a day after the last one, so asking again can't buy more guesses (at most 10 a day).
+- An unverified sign-up holds only its own email (until it lapses). A new sign-up with the same ID number or initials under another email replaces it, so nobody can keep an ID or initials from their owner by signing up with them and never verifying.
+- A sign-up not verified within 30 minutes lapses: a new sign-up replaces it, and a background job removes it within 5 minutes, so no name, address or password hash is kept of someone without an account.
 
 ### 3. Account deletion
 
-- Students and faculty can ask to delete their account under **Account**, and must write a reason (20 to 2000 characters) in a paragraph box. The coordinator can also schedule any account for deletion from **Accounts**, with a reason too.
-- Nothing is deleted straight away. The coordinator approves or rejects the request under **Deletion requests**. Approving starts a **7-day** wait, and the deletion runs when it ends. The account keeps working until then and shows the date and the reason. A coordinator-scheduled deletion counts as approved, so its 7 days start at once.
-- **Only the coordinator** can reject a request or cancel an approved deletion within the 7 days (the page lists every request, who asked, the reason and the date). The person who asked cannot take it back. 7 days passing without approval does nothing.
+- Students and faculty can ask to delete their account under **Account**, and must write a reason (20 to 2000 characters) in a paragraph box. The coordinator can also delete any account directly from **Accounts** (see 4).
+- Nothing is deleted straight away. The coordinator approves or rejects the request under **Deletion requests**. Approving starts a **7-day** wait, and the deletion runs when it ends. The account keeps working until then and shows the date and the reason.
+- **Only the coordinator** can reject a request or cancel an approved deletion within the 7 days (the page lists every request, the reason and the date). The person who asked cannot take it back. 7 days passing without approval does nothing.
 - A background job in the backend (`app.main`, every 5 minutes) runs deletions whose 7 days are over. It deletes the user. Their thesis, all its proposal versions and the PDF files are kept as an archive. If the account became undeletable during the wait (a faculty member took on a thesis), the deletion is dropped and the account kept.
 - The coordinator account cannot be deleted. Neither can a faculty member who accepted a group, as supervisor or co-supervisor, until each such thesis is completed or dropped: not by them, not by the coordinator. Requests they haven't accepted don't keep them: when the deletion runs, group requests to them are dropped and co-supervisor invites withdrawn. While their deletion is approved nobody can pick them and they can't accept groups.
 
 ### 4. Account management (coordinator)
 
 - **Accounts** lists every approved student and faculty account, with Students / Faculty tabs and a search by ID number prefix. Waiting sign-ups and the coordinator account are not listed.
-- The coordinator can schedule any listed account for deletion, with a reason and the same 7-day wait and rules: theses and versions are kept. The coordinator can cancel it any time before it runs.
-- The account owner then sees an extra message at the top of every page: the deletion date, the reason, and that they should contact the coordinator (with the coordinator's email) within the 7 days if there is a problem. It stays until the deletion runs or is cancelled.
+- The coordinator can delete any listed account, with a reason. It runs **at once** (no 7-day wait), even if the owner's own request is waiting, under the same rules: the coordinator account and faculty with a live accepted thesis can't be deleted, and theses and versions are kept. The owner is emailed the reason.
 
 ### 5. Deadlines (phases P1, P2, P3)
 
@@ -235,7 +243,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Only the student uploads. The group (the student, the supervisor, and the co-supervisor once joined) can view and download its versions; the coordinator can't.
 - Every upload becomes a new numbered version (v1, v2, …). The page lists all past versions, newest first, with a download link.
 - Re-submitting the exact same PDF is a new version too, and it becomes the latest. Final submissions from earlier phases are never touched.
-- Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge. Waiting requests count in the supervisor's **Theses** badge.
+- Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge.
 - Versions are kept (SRS F11). Nobody can delete one, the supervisor and coordinator included. Each phase allows up to 20 versions, re-uploads included. At the cap, an upload is refused before the file is saved or scanned. Each student can try at most 30 uploads a minute, refused ones included (429).
 - PDFs with scripts, attached files (in the document or on a page), media (sound, movie, screen), 3D models or interactive forms are refused. A download name that isn't a plain `.pdf` name (hidden characters, another extension) is stored as `proposal.pdf`. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
 - Students see only their own theses. Only the thesis's group and its supervisors can download its versions, not the coordinator.
@@ -246,6 +254,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - **Rate limiting** over a 60-second window (`backend/app/rate_limit.py`):
   - `/api/auth/login`: 60 per IP, plus 10 failed tries per ID number from one IP and 100 across all IPs (so one password can't be guessed from many IPs). IPs the account logged in from before skip the all-IPs cap, so guessing can't lock the owner out of their usual devices.
   - `/api/auth/register`: 30 per IP.
+  - `/api/auth/verify-email` (and `/resend`): 60 per IP, plus login's per-account limits on the password.
+  - Review comments and replies: 20 per user (each one emails everyone on the thesis).
   - Any other `/api/` path: 300 per logged-in user (per IP when not logged in), so users behind one shared IP don't block each other.
   - Over the limit returns `429` with a `Retry-After` header. Counters live in Redis, so they are shared by every backend process and survive restarts. Each process also counts in memory, so if Redis is down the app keeps working and limits still apply, and guesses made during the outage still count once Redis is back (Redis is retried every 10 seconds).
   - The Vite proxy overwrites `X-Forwarded-For` with the real client IP, so a client cannot dodge the limit by sending its own header. The backend port is bound to `127.0.0.1` only, because it trusts that header.
@@ -266,7 +276,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every **7 days** a background job (it checks once a minute whether one is due) looks for papers published since the last check and compares them with the topic of every **watched group**: one with an accepted thesis (formed or active) and a proposal. The topic is the thesis title and abstract. Papers published before the proposal was first uploaded are never alerted: that is prior art, the originality check's (F3) job.
 - Papers come from `paper_sources`: **OpenAlex** first, **arXiv** as the backup. Only a few keywords of the topic are sent, never the abstract. If both are down, that group is skipped, the check is recorded as partial or failed, and the next one searches the same window again (each check also looks 14 days back, since a service can list a paper days late). Nothing else in the app depends on these services.
 - `topic_matching` scores each paper from 0 to 100 (TF-IDF similarity over words); at **30** or more it becomes an alert, at most five per group per check, closest first. A paper is never alerted twice for the same group. The percentage is a prompt to read the paper, not a verdict.
-- The group's students, its supervisor and a joined co-supervisor see the alerts on **Novelty alerts**, each with its similarity, source, authors and a link. Students and supervisors **mark them read separately** (the supervisor and co-supervisor share one side), and each gets a nav badge of unread alerts. Everyone else gets 404.
+- The group's students, its supervisor and a joined co-supervisor see the alerts on **Novelty alerts**, each with its similarity, source, authors and a link. Students and supervisors **mark them read separately** (the supervisor and co-supervisor share one side); each new batch of papers sends them a bell notification. Everyone else gets 404.
 - The coordinator sees only the **checks** (when, how many groups, papers and alerts, what could not be checked) and can queue one with **Run a check now**; they never see a topic or a paper.
 - **F3 plug-in points:** `paper_sources.search_papers(query, since)` is the shared way to fetch published papers; `topic_matching.score_papers` is the one function that decides how close a paper is, so F3's semantic (embedding) search can replace its body without touching F9; `novelty_service.topic_of(thesis)` gives a group's topic text. Alerts store the paper's details themselves and reference nothing of F3's.
 
@@ -285,7 +295,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Expenses belong to the **thesis**, so every member of the group shares them. Logging opens once the group is **registered for P1** (`active`) and closes, read-only, when the thesis is completed or archived.
 - A member can edit or delete an expense **only while it is waiting**. The thesis's **supervisor** approves it, or rejects it with a reason; a decision is final. A joined co-supervisor can read the expenses but not decide them. Everyone else, and the coordinator, gets 404.
 - The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
-- Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV. Supervisors see a count badge for expenses waiting for them.
+- Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV.
 
 ### 11. Proposal review (F13)
 
@@ -297,9 +307,9 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 ### 12. Notifications and email (F14)
 
 - Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
-- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator).
+- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator), and account steps to the account owner (sign-up approved; deletion scheduled by the coordinator, approved, rejected or cancelled). A rejected sign-up has no account left to hold an alert, so only its email is queued, with the same retries, and its address is dropped once sent.
 - **Reminders** go to groups that haven't submitted, 3 days and 1 day before their own due date (an extension counts). Each goes out once per due date: moving a deadline sends fresh ones.
-- Each alert is also **emailed through Brevo**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute; each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Emails carry only the alert's title, never its body: bodies quote what users wrote, and the bell shows the whole alert. A failing notification job never stops the others. Without `BREVO_API_KEY` emails are only logged; the bell still works.
+- Each alert is also **emailed over SMTP**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute (codes first, ahead of any backlog of alerts), one SMTP login per server per round. Each email goes over the primary server, or the backup if the primary fails for any reason (down, login refused, Gmail's daily quota, rejected); each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Emails (plain text and HTML) carry only the alert's title and a link to its page at `APP_URL`, never its body: bodies quote what users wrote, and the bell shows the whole alert. A failing notification job never stops the others. A server that is down is skipped for the rest of the round; if every server is down, the round stops and no email loses a try. Direct emails to someone without an account (a sign-up's code, rejection or expiry) are sent as soon as they are queued, and dropped once sent or after their 5 tries. **Fake mail:** an email to a `.test` address (reserved for testing, so no real inbox has one) never goes to the SMTP servers: with `FAKE_MAIL_HOST` set (docker-compose sets it to its `mailpit` service) it goes to that mail catcher, else it is dropped. Read it at http://localhost:8025. To set up email, run `scripts/setup-email.sh`: it walks you through the Gmail app password and the Brevo backup, writes `.env`, recreates the backend and sends a test email through each server. Without `SMTP_HOST` emails are only logged and dropped, so setting it up later sends no backlog; the bell still works.
 
 ## How it works
 
@@ -307,7 +317,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 | Table | What it holds |
 |-------|---------------|
-| `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`, `deletion_requested_by_id`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
+| `users` | Every account. Role (`student`, `faculty`, `coordinator`), email, ID number, name, faculty initials, Argon2 password hash, `approved`, `deletion_requested_at`, `deletion_approved_at`, `deletion_reason`. Students also have: current `thesis_id`, `phase` (P1/P2/P3, empty when completed), `phase_started_at`, `frozen_at`, `restart_requested_at`, `restart_approved`. |
 | `theses` | A thesis group: `student_id`, `supervisor_id`, `co_supervisor_id`, `co_supervisor_accepted` (by them), `co_supervisor_approved` (by the supervisor), `status`, `deferrals`, `defer_pending`, `p1_registered`. `code` is the thesis ID shown to users: `T` + 8 random digits (unique), issued at P1 registration. |
 | `proposals` | One per thesis, made on its first upload. |
 | `proposal_versions` | One per upload: `version_no`, `phase`, title, abstract, original and stored file name, size, uploader, time, and the supervisor's review: `review_status` (`pending`, `approved`, `changes_requested`, `rejected`), `review_note`, `reviewed_at`. |
@@ -330,7 +340,7 @@ Thesis status: `pending` (waiting for the supervisor) → `formed` (accepted, no
 
 ### A student's path, step by step
 
-1. Registers, waits for coordinator approval, logs in. Starts at **P1**.
+1. Registers, enters the emailed code, and is logged in. Starts at **P1**.
 2. On **Thesis group**, picks a supervisor, who accepts on **Theses** → thesis is `active`, gets `Txxxxxxxx`. Optionally adds a co-supervisor afterwards (both they and the supervisor accept).
 3. In the first week of the semester, clicks **Register for P1**.
 4. The coordinator sets the P1 deadline on **Deadlines**. The student uploads on **Proposal** before grace ends.
@@ -359,10 +369,10 @@ Then it keeps all deadlines, clears the P1 registration of groups not still work
 
 - The session is the HttpOnly cookie from login; `api/client.js` adds the `X-ThesisFlow` header to every call. A `401` sends the user to `/login`.
 - `Layout` loads `/api/auth/me` and shows only the tools in `user.tools`. The API refuses calls for tools a role doesn't have.
-- Request badges refresh every 10 seconds while the tab is visible (`/api/auth/me/counts`).
 - The Deadlines page ticks its countdowns every second and reloads from the API every minute.
 - All times are shown and entered in **Asia/Dhaka** time (UTC+6); the backend stores UTC. `PUT /api/milestones/{phase}` takes `due_local` (Dhaka wall-clock time, no zone) and refuses anything else; `GET /api/milestones` returns each deadline as Dhaka `due_date` and `due_time` for the form.
-- Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices).
+- Business rules live in the backend; the frontend only shows what the API returns (flags like `can_*`, statuses, choices). Display wording is computed there too: each deadline in `GET /api/milestones` carries `countdown_event` ("is due" / "grace time ends") and `submission_label` ("On time" or "N late days · −X%").
+- Styling is Tailwind utility classes plus daisyUI components (`btn`, `badge`, `card`, `select`, `fieldset`); no hand-written CSS.
 - Files are downloaded with `fetch` + a blob link, so a refused or missing file shows the backend's message.
 - Delete actions ask for confirmation in a dialog first.
 
@@ -395,9 +405,9 @@ backend/app/
 backend/alembic/versions/   DB migrations
 backend/tests/              pytest
 frontend/src/
-  pages/        View: one file per page (RequestsPage = registration + deletion + restart requests, AccountsPage = coordinator account list)
+  pages/        View: one file per page (RequestsPage = deletion + restart requests, AccountsPage = coordinator account list)
   components/   View: Layout (auth guard + sidebar nav, drawer on phones), ui.jsx (Icon/ICONS, Logo, PageHeader,
-                Skeleton, Alerts, Avatar, Person, EmptyState, CountBadge)
+                Skeleton, Alerts, Avatar, Person, EmptyState)
   api/client.js fetch wrapper (sends the session cookie + `X-ThesisFlow` header)
   useAction.js  busy / error / success state for a page's API calls
   tools.jsx     nav + dashboard entry for each tool key the API returns in user.tools
@@ -417,10 +427,8 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/auth/logout` (ends all of this person's sessions) | logged in |
 | GET | `/api/auth/me` | logged in |
 | POST | `/api/auth/me/deletion-request` (`{reason}`) | student, faculty |
-| GET | `/api/auth/me/counts` (pending-request badges per tool) | logged in |
 | GET | `/api/auth/accounts` (`?role=&id_prefix=` filters) | coordinator |
-| POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: approved at once, runs in 7 days) | coordinator |
-| GET / POST / DELETE | `/api/auth/registration-requests[/{id}[/approve]]` | coordinator |
+| POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: deletes at once, emails the owner) | coordinator |
 | GET / POST / DELETE | `/api/auth/deletion-requests[/{id}[/approve]]` (list, approve, reject or cancel) | coordinator |
 | POST | `/api/auth/me/restart-request` | frozen student |
 | GET / POST / DELETE | `/api/auth/restart-requests[/{id}[/approve]]` | coordinator |

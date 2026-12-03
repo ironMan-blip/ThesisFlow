@@ -25,6 +25,7 @@ from app.models.proposal import ProposalVersion
 from app.models.semester import Semester
 from app.models.thesis import FORMED, UNREGISTERED, Thesis, ThesisStatus
 from app.models.user import Role, User
+from app.services import notification_service
 
 
 NEXT_PHASE = {Phase.P1: Phase.P2, Phase.P2: Phase.P3}
@@ -184,28 +185,33 @@ def thesis_standing(db: Session, thesis: Thesis, now: datetime | None = None) ->
     return _thesis_standing(thesis, _template(db, thesis), _milestone(db, thesis), now or _now())
 
 
-def standings(db: Session, students: list[User]) -> dict[int, Standing]:
-    """standing() for many students in three queries, not three per student. For pages that list or count many."""
+def _deadlines(db: Session, theses: list[Thesis]):
+    """(template, group milestone) lookup for many theses in three queries, not three per thesis."""
     templates = {(t.phase, t.semester_id): t for t in db.scalars(select(MilestoneTemplate))}
     current = current_semester_id(db)
-    live = [u for u in students if u.thesis_id is not None and u.phase is not None]
+    ids = {t.id for t in theses if t.phase is not None}
     milestones = {
         (g.thesis_id, g.phase): g
         for g in db.scalars(
-            select(GroupMilestone).where(
-                GroupMilestone.semester_id == current,
-                GroupMilestone.thesis_id.in_({u.thesis_id for u in live}),
-            )
+            select(GroupMilestone).where(GroupMilestone.semester_id == current, GroupMilestone.thesis_id.in_(ids))
         )
-    } if live else {}
+    } if ids else {}
+    return lambda t: (
+        t.phase and templates.get((t.phase, t.deadline_semester_id or current)), milestones.get((t.id, t.phase))
+    )
+
+
+def standings(db: Session, students: list[User]) -> dict[int, Standing]:
+    """standing() for many students in three queries, not three per student. For pages that list or count many."""
+    lookup = _deadlines(db, [u.thesis for u in students if u.thesis is not None and u.phase is not None])
     now = _now()
-    return {
-        u.id: _standing(
-            u, u.phase and templates.get((u.phase, u.thesis.deadline_semester_id or current)),
-            milestones.get((u.thesis_id, u.phase)), now,
-        )
-        for u in students
-    }
+    return {u.id: _standing(u, *(lookup(u.thesis) if u.phase else (None, None)), now) for u in students}
+
+
+def thesis_standings(db: Session, theses: list[Thesis], now: datetime | None = None) -> dict[int, Standing]:
+    """thesis_standing() for many theses in three queries. For the background jobs that walk every group."""
+    lookup, now = _deadlines(db, theses), now or _now()
+    return {t.id: _thesis_standing(t, *lookup(t), now) for t in theses}
 
 
 def group_standing(thesis: Thesis, member: Standing) -> Standing:
@@ -277,9 +283,10 @@ def next_semester(db: Session) -> dict[str, int]:
     result = {**advance_phases(db, now), "restarted": restarted}
     # P1 registration is per semester, except for groups that haven't submitted to a P1 deadline that is still open.
     still_p1 = select(Thesis).where(Thesis.p1_registered, Thesis.phase == Phase.P1, Thesis.status == ThesisStatus.active)
+    p1 = db.scalars(still_p1).all()
     keep = [
-        t.id for t in db.scalars(still_p1)
-        if not (s := thesis_standing(db, t, now)).frozen and s.submitted_at is None and s.closes_at and now <= s.closes_at
+        t.id for t, s in zip(p1, thesis_standings(db, p1, now).values())
+        if not s.frozen and s.submitted_at is None and s.closes_at and now <= s.closes_at
     ]
     db.execute(update(Thesis).where(Thesis.id.not_in(keep)).values(p1_registered=False))
     # Unregistered P1 groups get the deadline of the semester they register in.
@@ -301,8 +308,8 @@ def advance_phases(db: Session, now: datetime | None = None) -> dict[str, int]:
     result = {"advanced": 0, "completed": 0, "deferred": 0, "cancelled": 0, "frozen": 0}
     active = select(Thesis).where(Thesis.status == ThesisStatus.active, Thesis.frozen_at.is_(None))
     current = current_semester_id(db)
-    for thesis in db.scalars(active.order_by(Thesis.id).with_for_update()).all():
-        s = thesis_standing(db, thesis, now)
+    theses = db.scalars(active.order_by(Thesis.id).with_for_update()).all()
+    for thesis, s in zip(theses, thesis_standings(db, theses, now).values()):
         # A group that stays in its phase keeps working to this semester's deadline after the rollover; one that
         # moves on (or does P3 again) gets the new semester's (None).
         thesis.deadline_semester_id = thesis.deadline_semester_id or current
@@ -405,6 +412,7 @@ def request_restart(db: Session, user: User) -> User:
     if user.restart_pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "Restart already requested, waiting for the coordinator")
     user.restart_requested_at = _now()
+    notification_service.restart_requested(db, user)
     db.commit()
     db.refresh(user)
     return user
@@ -416,10 +424,6 @@ def _restarts():
 
 def pending_restarts(db: Session) -> list[User]:
     return list(db.scalars(_restarts().order_by(User.restart_requested_at)))
-
-
-def count_restarts(db: Session) -> int:
-    return db.scalar(_restarts().with_only_columns(func.count()))
 
 
 def _restart_pending(db: Session, user_id: int) -> User:
@@ -468,3 +472,7 @@ def reject_restart(db: Session, user_id: int) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def count_restarts(db: Session) -> int:
+    return db.scalar(_restarts().with_only_columns(func.count()))

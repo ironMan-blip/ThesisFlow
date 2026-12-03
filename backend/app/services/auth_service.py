@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import secrets
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
@@ -7,17 +10,45 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit
 from app.config import settings
-from app.models.user import REVIEW_HOURS, REVIEW_WINDOW, Role, User
+from app.models.user import (
+    MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, VERIFY_MINUTES, Role, User,
+)
 from app.schemas.user import MAX_PASSWORD, UserCreate
 from app.security import create_access_token, hash_password, verify_password
+from app.services import notification_service
 
 _DUMMY_HASH = hash_password("timing-equaliser")
 # Same text for every clash, so sign-up can't reveal which IDs or emails have accounts. Someone who really applied
-# logs in with their password: login (which needs that password) then says whether the request is waiting or expired.
+# logs in with their password: login (which needs that password) then says whether the code is still awaited or expired.
 REGISTER_TAKEN = (
     "This ID number, email or initials can't be registered. If you already applied, log in with your password to see "
     "your request's status. If you didn't, contact the coordinator"
 )
+CODE_SUBJECT = "Your ThesisFlow verification code"
+# Login sends this as detail.reason (with detail.message): the page then asks for the emailed code.
+VERIFY_EMAIL = "verify_email"
+
+
+def new_code() -> str:
+    return f"{secrets.randbelow(10**6):06d}"
+
+
+def _code_hash(user: User, code: str) -> str:
+    # Keyed, so the stored hash of a 6-digit code can't be reversed by trying all million codes without the secret.
+    return hmac.new(settings.jwt_secret.encode(), f"{user.id_number}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def _send_code(db: Session, user: User, now: datetime) -> None:
+    """A new code for an unverified sign-up, by email; it replaces the last one. Commits, which sends it at once."""
+    code = new_code()
+    user.verification_code_hash, user.verification_sent_at = _code_hash(user, code), now
+    notification_service.email_without_account(
+        db, user.email, user.full_name, f"{CODE_SUBJECT}: {code}",
+        f"Your ThesisFlow verification code is {code}. Enter it on the sign-up page to activate your account. "
+        f"It works until {notification_service.dhaka(user.request_expires_at)}.\n\n"
+        "If you didn't sign up for ThesisFlow, ignore this email: without the code nobody can use your address.",
+    )
+    db.commit()
 
 
 def get_by_email(db: Session, email: str) -> User | None:
@@ -52,6 +83,8 @@ def create_user(
         role=role,
         approved=approved,
     )
+    if approved:
+        user.email_verified_at = datetime.now(timezone.utc)  # only sign-ups prove their email with a code
     db.add(user)
     try:
         db.commit()
@@ -64,29 +97,30 @@ def create_user(
 
 
 def register(db: Session, data: UserCreate) -> User:
-    # Every sign-up waits for the coordinator to approve before the user can log in.
+    # Every sign-up verifies its email with a code; entering it approves the account, and then the user can log in.
     now = datetime.now(timezone.utc)
-    # Locked, so a coordinator approving one of these at the same moment is either seen here as approved, or
-    # finds it gone; never an approved account deleted, or a 500 from approving a deleted row.
-    clash = (User.id_number == data.id_number) | (User.email == data.email.lower())
+    # Locked, so a sign-up verifying at the same moment is either seen here as approved, or finds itself gone;
+    # never an approved account deleted.
+    email = data.email.lower()
+    clash = (User.id_number == data.id_number) | (User.email == email)
     if data.initials:
         clash |= User.initials == data.initials
     rows = db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
-    existing = [u for u in rows if u.id_number == data.id_number or u.email == data.email.lower()]
-    if any(u.approved or now < u.created_at + REVIEW_WINDOW for u in existing):
+    existing = [u for u in rows if u.id_number == data.id_number or u.email == email]
+    # Taken: an account, or a sign-up still waiting for this same email's code. Only that inbox's owner can finish it,
+    # and replacing it would give someone guessing its code a fresh set of tries.
+    if any(u.approved or (u.email == email and now < u.request_expires_at) for u in existing):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
-    # The review window ran out: the new submission replaces the old request. A request nobody reviewed
-    # within the window also stops reserving its initials; a live holder is refused by create_user.
-    stale = existing + [
-        u for u in rows if u not in existing and u.initials == data.initials and not u.approved
-        and now >= u.created_at + REVIEW_WINDOW
-    ]
+    # Every other unverified sign-up in the way (lapsed, or holding this ID or initials under another email) is
+    # replaced: it proves nothing yet, so it must not keep the real owner of an ID or initials out by re-registering.
+    # An approved holder of the initials is refused by create_user.
+    stale = [u for u in rows if not u.approved]
     for u in stale:
         db.delete(u)
     db.flush()
     try:
-        return create_user(
+        user = create_user(
             db, data.email, data.id_number, data.full_name, data.password, data.role, approved=False, initials=data.initials
         )
     except HTTPException as exc:
@@ -94,6 +128,9 @@ def register(db: Session, data: UserCreate) -> User:
             raise
         # create_user names the clash (initials, or a parallel sign-up); sign-up must not say which.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN) from None
+    _send_code(db, user, now)
+    db.refresh(user)
+    return user
 
 
 def ensure_admin(db: Session) -> User:
@@ -115,7 +152,9 @@ def ensure_admin(db: Session) -> User:
     return user
 
 
-def login(db: Session, id_number: str, password: str, ip: str, device: str | None = None) -> str:
+def _authenticate(db: Session, id_number: str, password: str, ip: str, device: str | None = None) -> User:
+    """The account for this ID and password, under the login rate limits; 401 if either is wrong. Login and sign-up
+    verification share it, so neither can be used to guess passwords past the other's limits."""
     # Per account, not just per IP: stops guessing one password from many IPs or behind one shared IP.
     # Only failed logins count (a right one is taken back), and recorded before hashing so parallel guesses can't slip past.
     # device: the account this browser's device cookie names (security.device_account), if any.
@@ -139,18 +178,145 @@ def login(db: Session, id_number: str, password: str, ip: str, device: str | Non
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong ID number or password")
     for key, _ in keys:
         rate_limit.unhit(key)
-    if not user.approved:
-        if datetime.now(timezone.utc) >= user.created_at + REVIEW_WINDOW:
-            # register() replaces a request nobody decided in time.
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, "Your registration request expired without a decision. Register again"
-            )
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            f"Your registration request is waiting for coordinator approval (within {REVIEW_HOURS} hours of applying)",
+    return user
+
+
+def _lapsed(user: User, now: datetime) -> HTTPException | None:
+    """Why an unapproved (so unverified) sign-up can't go on, if it can't. register() replaces a lapsed request."""
+    if now >= user.request_expires_at:
+        return HTTPException(
+            status.HTTP_403_FORBIDDEN, f"You didn't verify your email within {VERIFY_MINUTES} minutes. Register again"
         )
-    rate_limit.remember_ip(account, ip)
+    if user.verification_attempts >= MAX_WRONG_CODES:
+        return HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Too many wrong codes. Register again after {notification_service.dhaka(user.request_expires_at)}",
+        )
+    return None
+
+
+def login(db: Session, id_number: str, password: str, ip: str, device: str | None = None) -> str:
+    user = _authenticate(db, id_number, password, ip, device)
+    if not user.approved:
+        if lapsed := _lapsed(user, datetime.now(timezone.utc)):
+            raise lapsed
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "reason": VERIFY_EMAIL,
+            "message": f"Verify your email first: enter the code we sent to {user.email}.",
+        })
+    rate_limit.remember_ip(id_number[:32], ip)
     return create_access_token(user.id, user.password_hash, user.session_epoch)
+
+
+def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[User, datetime]:
+    """The caller's own sign-up, row-locked, if it is still waiting for its email to be verified (so not approved)."""
+    user = _authenticate(db, id_number, password, ip)
+    # Locked: parallel guesses must each count, and a code sent meanwhile must be seen.
+    user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
+    now = datetime.now(timezone.utc)
+    if user is None:  # removed just now: it lapsed, or a new sign-up with this ID or initials replaced it
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-up is no longer waiting for a code. Register again")
+    if user.approved:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Your email is already verified")
+    if lapsed := _lapsed(user, now):
+        raise lapsed
+    return user, now
+
+
+def verify_email(db: Session, id_number: str, password: str, code: str, ip: str) -> User:
+    """The sign-up's code from its email: verified, the account is approved and the user can log in."""
+    user, now = _unverified(db, id_number, password, ip)
+    if not hmac.compare_digest(user.verification_code_hash or "", _code_hash(user, code)):
+        user.verification_attempts += 1
+        db.commit()
+        if lapsed := _lapsed(user, now):
+            raise lapsed
+        left = MAX_WRONG_CODES - user.verification_attempts
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Wrong code. Use the latest code we emailed you ({left} tries left)"
+        )
+    user.email_verified_at, user.verification_code_hash, user.approved = now, None, True
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def resend_code(db: Session, id_number: str, password: str, ip: str) -> None:
+    user, now = _unverified(db, id_number, password, ip)
+    if user.verification_sent_at and (wait := user.verification_sent_at + RESEND_AFTER - now).total_seconds() > 0:
+        seconds = int(wait.total_seconds()) + 1
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, f"Wait {seconds} seconds before asking for a new code",
+            headers={"Retry-After": str(seconds)},
+        )
+    _send_code(db, user, now)
+
+
+def change_password(db: Session, user: User, current: str, new: str, ip: str) -> str:
+    """Set a new password; every older session ends (the token stamp holds the hash). Returns this browser's new token."""
+    if user.role == Role.coordinator:
+        # ensure_admin resets it to ADMIN_PASSWORD on every start, so a change here would silently undo itself.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "The coordinator's password is ADMIN_PASSWORD in .env")
+    try:
+        _authenticate(db, user.id_number, current, ip)  # under the login limits, so a stolen session can't guess it
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong current password") from None
+        raise
+    user.password_hash = hash_password(new)
+    user.reset_code_hash, user.reset_attempts = None, 0
+    db.commit()
+    return create_access_token(user.id, user.password_hash, user.session_epoch)
+
+
+RESET_SUBJECT = "Your ThesisFlow password reset code"
+RESET_REFUSED = "Wrong or expired code. Ask for a new one"
+
+
+def request_password_reset(db: Session, id_number: str) -> None:
+    """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist."""
+    user = db.scalar(
+        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
+    )
+    if user is None or not user.approved or user.role == Role.coordinator:
+        return
+    now = datetime.now(timezone.utc)
+    if user.reset_sent_at:
+        if now < user.reset_sent_at + RESEND_AFTER:
+            return
+        if now >= user.reset_sent_at + RESET_LOCKOUT:
+            user.reset_attempts = 0
+        elif user.reset_attempts >= MAX_WRONG_CODES:
+            return  # out of guesses: no new code (which would restart the lockout) until it ends
+    code = new_code()
+    user.reset_code_hash, user.reset_sent_at = _code_hash(user, f"reset:{code}"), now
+    notification_service.email_without_account(
+        db, user.email, user.full_name, f"{RESET_SUBJECT}: {code}",
+        f"Your ThesisFlow password reset code is {code}. It works for {RESET_MINUTES} minutes.\n\n"
+        "If you didn't ask to reset your password, ignore this email: your password stays the same.",
+    )
+    db.commit()
+
+
+def reset_password(db: Session, id_number: str, code: str, new: str) -> None:
+    """The emailed code sets a new password and ends every session. One message for every failure."""
+    user = db.scalar(
+        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
+    )
+    now = datetime.now(timezone.utc)
+    if (
+        user is None or user.reset_code_hash is None or user.reset_attempts >= MAX_WRONG_CODES
+        or now >= user.reset_sent_at + RESET_WINDOW
+    ):
+        db.rollback()  # releases the row lock
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    if not hmac.compare_digest(user.reset_code_hash, _code_hash(user, f"reset:{code}")):
+        user.reset_attempts += 1
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
+    user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
+    db.commit()
 
 
 def logout_everywhere(db: Session, user: User) -> None:

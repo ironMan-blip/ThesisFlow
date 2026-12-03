@@ -10,10 +10,12 @@ from app import rate_limit
 from app.config import Settings, settings
 from app.database import get_db
 from app.main import app
+from app.models.notification import EmailOutbox
 from app.models.user import Role, User
 from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_account, hash_password
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
+from tests.conftest import CODE
 from tests.helpers import REASON, auth, run_deletions_due, student as make_student, supervised_student, upload
 
 
@@ -35,6 +37,10 @@ def login(client, id_number="12345678", password="Password123"):
     return client.post("/api/auth/login", data={"username": id_number, "password": password})
 
 
+def verify(client, id_number="12345678", password="Password123", code=CODE):
+    return client.post("/api/auth/verify-email", json={"id_number": id_number, "password": password, "code": code})
+
+
 def test_register_login_me(client, db):
     r = register(client)
     assert r.status_code == 201 and r.json()["approved"] is False
@@ -47,7 +53,6 @@ def test_register_login_me(client, db):
     assert me.json()["role"] == "student"
     assert me.json()["tools"] == ["thesis", "teammates", "proposal", "review", "deadlines", "meetings", "expenses", "novelty", "account"]
     assert me.json()["phase"] is None  # the phase is the thesis group's: none before a thesis
-    assert me.json()["review_hours"] == 48
 
 
 def test_duplicate_email_rejected(client, db):
@@ -60,7 +65,8 @@ def test_duplicate_email_rejected(client, db):
 def test_register_needs_bracu_email_for_role(client):
     # Students sign up with @g.bracu.ac.bd, faculty with @bracu.ac.bd; neither domain works for the other role.
     for email, role in [("a@gmail.com", "student"), ("a@bracu.ac.bd", "student"),
-                        ("a@gmail.com", "faculty"), ("a@g.bracu.ac.bd", "faculty"), ("a@xbracu.ac.bd", "faculty")]:
+                        ("a@gmail.com", "faculty"), ("a@g.bracu.ac.bd", "faculty"), ("a@xbracu.ac.bd", "faculty"),
+                        ("rafí@g.bracu.ac.bd", "student")]:
         r = register(client, email=email, role=role)
         assert r.status_code == 422 and r.json()["detail"].startswith("email:"), (email, role)
     assert register(client, email="A@G.BRACU.AC.BD").status_code == 201
@@ -107,6 +113,7 @@ def test_faculty_initials(client, db):
         assert register(client, role="faculty", initials=bad).status_code == 422
     r = register(client, role="faculty", initials=" mmr ")  # stored uppercased
     assert r.status_code == 201 and r.json()["initials"] == "MMR"
+    assert verify(client).status_code == 200  # an unverified sign-up doesn't hold its initials (see below)
     r = register(client, email="x@bracu.ac.bd", id_number="87654321", role="faculty", initials="MMR")
     # Same message as an ID or email clash, so sign-up can't be used to list taken initials.
     assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
@@ -118,10 +125,10 @@ def test_faculty_initials(client, db):
 def test_signup_options_match_rules(client):
     opts = client.get("/api/auth/signup-options").json()
     assert opts["roles"] == [
-        {"role": "student", "email_domain": "g.bracu.ac.bd", "needs_initials": False},
-        {"role": "faculty", "email_domain": "bracu.ac.bd", "needs_initials": True},
+        {"role": "student", "email_domain": "g.bracu.ac.bd", "test_email_domain": None, "needs_initials": False},
+        {"role": "faculty", "email_domain": "bracu.ac.bd", "test_email_domain": None, "needs_initials": True},
     ]
-    assert opts["min_password"] == 8 and opts["review_hours"] == 48
+    assert opts["min_password"] == 8 and opts["verify_minutes"] == 30
 
 
 def test_expired_request_frees_initials(client, db):
@@ -142,34 +149,12 @@ def test_parallel_signup_gives_409(client, db, monkeypatch):
     assert exc.value.status_code == 409 and exc.value.detail.startswith("Email, ID number or initials")
 
 
-def test_signups_wait_for_approval(client, db):
+def test_verifying_the_email_approves_the_sign_up(client, db):
     r = register(client, email="f@bracu.ac.bd", role="faculty")
     assert r.status_code == 201 and r.json()["approved"] is False
-    assert login(client).status_code == 403
-    assert register(client, email="s@g.bracu.ac.bd", id_number="33333333").json()["approved"] is False
-
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    student = auth(client, db, "s@b.com")
-    assert client.get("/api/auth/registration-requests", headers=student).status_code == 403
-    pending = client.get("/api/auth/registration-requests", headers=coord).json()
-    assert [(p["email"], p["role"]) for p in pending] == [("f@bracu.ac.bd", "faculty"), ("s@g.bracu.ac.bd", "student")]
-
-    for p in pending:
-        assert client.post(f"/api/auth/registration-requests/{p['id']}/approve", headers=coord).status_code == 200
-    assert login(client).status_code == 200
-    assert login(client, id_number="33333333").status_code == 200
-    assert client.get("/api/auth/registration-requests", headers=coord).json() == []
-    # Already approved, so no longer a request.
-    uid = pending[0]["id"]
-    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 404
-
-
-def test_reject_frees_email(client, db):
-    body = {"email": "f@bracu.ac.bd", "id_number": "22222222", "full_name": "F", "password": "Password123", "role": "faculty", "initials": "FB"}
-    uid = client.post("/api/auth/register", json=body).json()["id"]
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
-    assert client.post("/api/auth/register", json=body).status_code == 201
+    assert login(client).status_code == 403  # the code comes first
+    assert verify(client).json()["approved"] is True
+    assert login(client).status_code == 200  # no coordinator step
 
 
 def test_ensure_admin_creates_and_resets(client, db, monkeypatch):
@@ -208,20 +193,28 @@ def test_ensure_admin_changing_id_and_email_keeps_one_admin(client, db, monkeypa
     assert login(client, id_number="22222222", password="first-pass1").status_code == 200
 
 
-def test_cannot_reregister_within_48_hours(client, db):
+def test_a_verified_sign_up_is_an_account_that_cant_be_registered_again(client, db):
     body = {"email": "s@g.bracu.ac.bd", "id_number": "22222222", "full_name": "S", "password": "Password123", "role": "student"}
     old_id = client.post("/api/auth/register", json=body).json()["id"]
+    assert verify(client, id_number="22222222").status_code == 200
     r = client.post("/api/auth/register", json=body)
     assert r.status_code == 409
     assert r.json()["detail"] == REGISTER_TAKEN
+    assert db.get(User, old_id).approved  # verified means approved: nothing lapses or gets replaced
 
-    # 48 hours pass without a decision: a new submission replaces the old one.
-    user = db.get(User, old_id)
-    user.created_at -= timedelta(hours=48, minutes=1)
-    db.commit()
-    r = client.post("/api/auth/register", json=body)
-    assert r.status_code == 201
-    assert r.json()["id"] != old_id and db.get(User, old_id) is None
+
+def test_an_unverified_sign_up_cant_squat_an_id_or_initials(client, db):
+    # Someone without the owner's inbox signs up with their ID and initials under another email, and re-registers
+    # each time it lapses. The real owner's sign-up replaces it instead of waiting forever.
+    squat = register(client, email="squat@bracu.ac.bd", role="faculty", initials="MMR", password="Squatter123").json()["id"]
+    r = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR")
+    assert r.status_code == 201 and db.get(User, squat) is None
+    assert verify(client).status_code == 200
+    assert verify(client, password="Squatter123").status_code == 401  # the squatter's sign-up is gone
+    # A sign-up still waiting for the same email's code is kept: replacing it would give a code guesser fresh tries.
+    assert register(client, email="s@g.bracu.ac.bd", id_number="33333333").status_code == 201
+    r = register(client, email="s@g.bracu.ac.bd", id_number="44444444")
+    assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
 
 
 def test_register_rejects_bad_email_and_weak_password(client):
@@ -260,8 +253,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
         assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": hidden}).status_code == 422
     r = client.post("/api/auth/me/deletion-request", headers=student, json=REASON)
     me = r.json()
-    assert r.status_code == 200 and me["deletion_pending"] is True and me["deletion_by_coordinator"] is False
-    assert me["coordinator_contact"] is None  # their own request: no "contact the coordinator" message
+    assert r.status_code == 200 and me["deletion_pending"] is True
     assert me["deletion_reason"] == REASON["reason"] and me["deletion_executes_at"] is None  # no clock until approved
     assert me["deletion_state"] == "requested"
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 409
@@ -270,14 +262,16 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     pending = client.get("/api/auth/deletion-requests", headers=coord).json()
     assert [(p["email"], p["deletion_reason"]) for p in pending] == [("s@b.com", REASON["reason"])]
     uid = pending[0]["id"]
-    assert client.get("/api/auth/me/counts", headers=coord).json()["deletion_requests"] == 1
+    alert = client.get("/api/notifications", headers=coord).json()["items"][0]
+    assert (alert["title"], alert["link"]) == ("Account deletion request", "/deletion-requests")
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {"deletion_requests": 1}
     assert run_deletions_due(db) == 0  # 7 days alone do nothing without approval
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=student).status_code == 403
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert approved.status_code == 200 and approved.json()["deletion_executes_at"] is not None
     assert approved.json()["deletion_state"] == "approved"
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord).status_code == 404  # once
-    assert client.get("/api/auth/me/counts", headers=coord).json()["deletion_requests"] == 0  # decided
+    assert client.get("/api/notifications", headers=coord).json()["waiting"] == {}  # decided, though its alert may still be unread
     assert account_service.run_due_deletions(db) == 0  # approved, but the 7 days aren't over
     assert client.get("/api/auth/me", headers=student).status_code == 200  # still usable while waiting
 
@@ -306,7 +300,7 @@ def test_only_the_coordinator_cancels_a_deletion(client, db):
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
 
 
-def test_coordinator_lists_and_schedules_account_deletions(client, db, tmp_path, timelines):
+def test_coordinator_lists_and_deletes_accounts_at_once(client, db, tmp_path, timelines):
     student = make_student(client, db, "s@b.com")
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     assert upload(client, student).status_code == 201
@@ -324,41 +318,27 @@ def test_coordinator_lists_and_schedules_account_deletions(client, db, tmp_path,
     assert emails("id_prefix=%25") == []  # LIKE wildcards are matched literally
     assert client.get("/api/auth/accounts?role=coordinator", headers=coord).status_code == 422
 
-    schedule = lambda uid, headers=coord, body=REASON: client.post(f"/api/auth/accounts/{uid}/deletion", headers=headers, json=body)
+    delete = lambda uid, headers=coord, body=REASON: client.post(f"/api/auth/accounts/{uid}/deletion", headers=headers, json=body)
     coord_id = db.scalar(select(User.id).where(User.email == "coord@b.com"))
-    assert schedule(by_email["s@b.com"], headers=student).status_code == 403
-    assert schedule(coord_id).status_code == 403
-    assert schedule(by_email["s@b.com"], body={}).status_code == 422  # the coordinator gives a reason too
+    assert delete(by_email["s@b.com"], headers=student).status_code == 403
+    assert delete(coord_id).status_code == 403
+    assert delete(by_email["s@b.com"], body={}).status_code == 422  # the coordinator gives a reason too
     # A supervisor of an active thesis is kept; once the thesis is archived they can go.
-    assert schedule(by_email[supervisor_email]).status_code == 409
-    r = schedule(by_email["s@b.com"])
-    assert r.status_code == 200 and r.json()["deletion_by_coordinator"] is True
-    # The owner sees it on their next page load: the date, the reason and who to contact before it runs.
-    mine = client.get("/api/auth/me", headers=student).json()
-    assert (mine["deletion_reason"], mine["coordinator_contact"]) == (REASON["reason"], settings.admin_email)
-    assert mine["deletion_executes_at"] is not None
-    assert schedule(by_email["s@b.com"]).status_code == 409  # already scheduled
-    assert db.get(User, by_email["s@b.com"]) is not None  # nothing happens before the 7 days
-    assert run_deletions_due(db) == 1
-    assert db.get(User, by_email["s@b.com"]) is None
-    assert len(list(tmp_path.rglob("*.pdf"))) == 1  # versions are never lost
-    assert schedule(by_email[supervisor_email]).status_code == 409  # the teammates' thesis is still active
-    assert schedule(by_email["s@b.com"]).status_code == 404
-
-
-def test_pending_counts_and_name_fields(client, db):
-    student = auth(client, db, "s@b.com")
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    assert register(client).status_code == 201
+    assert delete(by_email[supervisor_email]).status_code == 409
+    # Even with the owner's own request waiting, the coordinator's delete runs at once: no 7 days.
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
+    assert delete(by_email["s@b.com"]).status_code == 204
+    assert db.get(User, by_email["s@b.com"]) is None
+    assert client.get("/api/auth/me", headers=student).status_code == 401
+    # The owner is emailed the coordinator's reason.
+    mail = db.scalars(select(EmailOutbox).where(EmailOutbox.to_email == "s@b.com")).all()
+    assert [(m.subject, REASON["reason"] in m.body) for m in mail] == [(account_service.DELETED_BY_COORDINATOR, True)]
+    assert len(list(tmp_path.rglob("*.pdf"))) == 1  # versions are never lost
+    assert delete(by_email[supervisor_email]).status_code == 409  # the teammates' thesis is still active
+    assert delete(by_email["s@b.com"]).status_code == 404
 
-    assert client.get("/api/auth/me/counts", headers=student).json() == {}
-    assert client.get("/api/auth/me/counts", headers=coord).json() == {
-        "registration_requests": 1,
-        "deletion_requests": 1,
-        "restart_requests": 0,
-    }
 
+def test_name_fields():
     user = User(full_name="ada byron king")
     assert (user.first_name, user.monogram) == ("ada", "AB")
 
@@ -586,24 +566,14 @@ def test_login_tells_an_applicant_their_request_status(client, db):
     body = {"email": "s@g.bracu.ac.bd", "id_number": "22222222", "full_name": "S", "password": "Password123", "role": "student"}
     uid = client.post("/api/auth/register", json=body).json()["id"]
     res = client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"})
-    assert res.status_code == 403 and "waiting for coordinator approval" in res.json()["detail"]
-    db.get(User, uid).created_at -= timedelta(hours=48, minutes=1)
-    db.flush()
-    res = client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"})
-    assert (res.status_code, res.json()["detail"]) == (403, "Your registration request expired without a decision. Register again")
+    assert res.status_code == 403 and res.json()["detail"] == {
+        "reason": "verify_email", "message": "Verify your email first: enter the code we sent to s@g.bracu.ac.bd.",
+    }
     # Without the password nobody learns anything.
     assert client.post("/api/auth/login", data={"username": "22222222", "password": "Wrong1234"}).status_code == 401
-
-
-def test_an_expired_registration_request_cannot_be_approved(client, db):
-    uid = register(client).json()["id"]
-    db.get(User, uid).created_at -= timedelta(hours=48, minutes=1)
-    db.commit()
-    coord = auth(client, db, "coord@b.com", Role.coordinator)
-    assert client.get("/api/auth/registration-requests", headers=coord).json() == []
-    assert client.get("/api/auth/me/counts", headers=coord).json()["registration_requests"] == 0
-    assert client.post(f"/api/auth/registration-requests/{uid}/approve", headers=coord).status_code == 404
-    assert login(client).status_code == 403
+    verify(client, id_number="22222222")
+    assert db.get(User, uid).approved
+    assert client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"}).status_code == 200
 
 
 def test_deletion_request_for_a_vanished_account_is_a_401(client, db):
@@ -622,36 +592,35 @@ def test_coordinator_id_must_be_8_digits(bad):
         Settings(admin_id_number=bad)
 
 
-def test_register_cant_replace_a_request_the_coordinator_is_approving(tables, monkeypatch):
+def test_register_cant_replace_a_request_being_verified(tables):
     # Real sessions and commits: the race is between two transactions.
     from datetime import datetime, timezone
 
     from sqlalchemy import delete, text
     from sqlalchemy.orm import Session
 
-    from app.models.user import REVIEW_WINDOW
+    from app.models.user import VERIFY_WINDOW
     from app.schemas.user import UserCreate
     from tests.conftest import engine
 
     with Session(engine) as setup:
         old = User(
             email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password_hash="x", role=Role.student,
-            approved=False, created_at=datetime.now(timezone.utc) - REVIEW_WINDOW - timedelta(minutes=1),
+            approved=False, created_at=datetime.now(timezone.utc) - VERIFY_WINDOW - timedelta(minutes=1),
         )
         setup.add(old)
         setup.commit()
         uid = old.id
-    # The request expires right now: still pending to the coordinator's check, expired to the new sign-up's.
-    monkeypatch.setattr(account_service, "REVIEW_WINDOW", REVIEW_WINDOW + timedelta(hours=1))
+    # The request has just lapsed, but its code was entered a moment before: the verify holds the row lock.
     again = UserCreate(email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password="Password123")
     try:
-        with Session(engine) as coord, Session(engine) as signup:
-            account_service._pending(coord, uid).approved = True  # approving, not committed yet
+        with Session(engine) as verifying, Session(engine) as signup:
+            verifying.scalar(select(User).where(User.id == uid).with_for_update()).approved = True  # not committed yet
             signup.execute(text("SET lock_timeout = '300ms'"))
-            with pytest.raises(OperationalError):  # waits for the coordinator instead of deleting the request
+            with pytest.raises(OperationalError):  # waits for the verify instead of deleting the request
                 auth_service.register(signup, again)
             signup.rollback()
-            coord.commit()
+            verifying.commit()
             with pytest.raises(HTTPException) as exc:
                 auth_service.register(signup, again)
             assert exc.value.status_code == 409

@@ -299,17 +299,6 @@ def decide_title_change(db: Session, supervisor: User, change_id: int, approve: 
     db.commit()
 
 
-def count_title_changes(db: Session, supervisor: User) -> int:
-    """Supervisor badge: change requests waiting for their decision. Polled every 10s, so counted in SQL."""
-    return db.scalar(
-        select(func.count(TitleChange.id)).join(Thesis).where(
-            Thesis.supervisor_id == supervisor.id,
-            TitleChange.decided_at.is_(None),
-            TitleChange.created_at > datetime.now(timezone.utc) - TITLE_CHANGE_WINDOW,
-        )
-    )
-
-
 def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, str]:
     version = db.get(ProposalVersion, version_id)
     thesis = version and version.proposal.thesis
@@ -323,3 +312,14 @@ def get_version_file(db: Session, user: User, version_id: int) -> tuple[Path, st
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing on the server")
     return path, version.original_filename
+
+
+def count_title_changes(db: Session, supervisor: User) -> int:
+    """Waiting list in the bell: change requests waiting for their decision. Polled with the bell, so counted in SQL."""
+    return db.scalar(
+        select(func.count(TitleChange.id)).join(Thesis).where(
+            Thesis.supervisor_id == supervisor.id,
+            TitleChange.decided_at.is_(None),
+            TitleChange.created_at > datetime.now(timezone.utc) - TITLE_CHANGE_WINDOW,
+        )
+    )

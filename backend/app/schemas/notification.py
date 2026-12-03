@@ -18,6 +18,7 @@ class NotificationsOut(BaseModel):
     unread: int
     items: list[NotificationOut]  # newest first, the latest ones only
     email_notifications: bool
+    waiting: dict[str, int]  # open work per tool, e.g. {"theses": 2}: stays until done, read or not
 
 
 class EmailSettingIn(BaseModel):

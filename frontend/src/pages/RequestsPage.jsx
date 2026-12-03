@@ -5,13 +5,13 @@ import { Alerts, DecideButtons, EmptyState, ICONS, PageHeader, Person, Skeleton 
 import { when } from "../format";
 import { useAction } from "../useAction";
 
-// Coordinator inbox of account requests (sign-ups, deletions, restarts); the pages exported below configure it.
+// Coordinator inbox of account requests (deletions, restarts); the pages exported below configure it.
 // person(r): who asked (the row itself for account requests); details(r): extra content under the person.
 // executesAt(r): for deletions only. Null means waiting for approval (approve or reject); a date means approved, so
 // it runs by itself then and the coordinator can only cancel it.
 function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details, executesAt }) {
   const [requests, setRequests] = useState(null);
-  const { user, refreshCounts } = useOutletContext();
+  const { user, refreshInbox } = useOutletContext();
   const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the request id being decided
 
   useEffect(() => {
@@ -24,7 +24,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
       // An approved deletion stays listed (it can still be cancelled), so reload instead of dropping the row.
       if (approve && executesAt) setRequests(await api(path));
       else setRequests((rs) => rs.filter((x) => x.id !== r.id));
-      refreshCounts();
+      refreshInbox();
       return `${person(r).full_name} ${approve ? approved : rejected}.`;
     });
 
@@ -68,28 +68,17 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
   );
 }
 
-// When a scheduled delete runs, who asked, and why.
-function ScheduledDelete({ executesAt, by, reason }) {
+// When an approved delete runs, and why the owner asked.
+function ScheduledDelete({ executesAt, reason }) {
   return (
     <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-600/20 ring-inset">
       <p className="font-medium">
-        {executesAt ? `Approved: deletes on ${when(executesAt)}` : "Waiting for your decision"} · asked by {by}
+        {executesAt ? `Approved: deletes on ${when(executesAt)}` : "Waiting for your decision"}
       </p>
       <p className="mt-1 whitespace-pre-line break-words text-amber-800">{reason}</p>
     </div>
   );
 }
-
-export const RegistrationRequestsPage = () => (
-  <RequestsPage
-    path="/auth/registration-requests"
-    title="Registration requests"
-    intro={(u) => `Students and faculty who registered wait here until you approve them. Please review each request within ${u.review_hours} hours.`}
-    approved="was approved and can now log in"
-    rejected="was rejected"
-    dateField="created_at"
-  />
-);
 
 export const DeletionRequestsPage = () => (
   <RequestsPage
@@ -107,7 +96,7 @@ export const DeletionRequestsPage = () => (
     dateField="deletion_requested_at"
     executesAt={(r) => r.deletion_executes_at}
     details={(r) => (
-      <ScheduledDelete executesAt={r.deletion_executes_at} by={r.deletion_by_coordinator ? "the coordinator" : "the account owner"} reason={r.deletion_reason} />
+      <ScheduledDelete executesAt={r.deletion_executes_at} reason={r.deletion_reason} />
     )}
   />
 );

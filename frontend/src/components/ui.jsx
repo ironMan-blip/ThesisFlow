@@ -253,15 +253,3 @@ export function ReasonDialog({ open, title, confirm, busy, error, min, max, onCa
 }
 
 // Live pending-request count, shown as a "3 pending" pill with a pulsing dot; `compact` drops the word.
-export function CountBadge({ count, compact = false, className = "" }) {
-  if (!count) return null;
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-600/20 ring-inset ${className}`}>
-      <span className="relative flex size-2" aria-hidden="true">
-        <span className="absolute inline-flex size-full rounded-full bg-amber-400 opacity-75 motion-safe:animate-ping" />
-        <span className="relative inline-flex size-2 rounded-full bg-amber-500" />
-      </span>
-      <span className="tabular-nums">{count > 99 ? "99+" : count}</span>{compact ? <span className="sr-only"> pending</span> : " pending"}
-    </span>
-  );
-}

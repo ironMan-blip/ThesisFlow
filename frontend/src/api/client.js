@@ -60,7 +60,11 @@ function endIfSignedOut(status, path) {
 function toError(status, data, retryAfter) {
   // 502/504 come from the proxy when the backend is down, with no JSON detail.
   const fallback = status >= 502 && status <= 504 ? UNAVAILABLE : "Something went wrong";
-  const err = new ApiError(status, typeof data?.detail === "string" ? data.detail : fallback);
+  // A detail is a message, or { reason, message } where the page acts on the reason (e.g. login's "verify_email").
+  const detail = data?.detail;
+  const message = typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : fallback;
+  const err = new ApiError(status, message);
+  err.reason = detail?.reason ?? null;
   err.retryAfterMs = Number(retryAfter) * 1000 || 0;
   return err;
 }

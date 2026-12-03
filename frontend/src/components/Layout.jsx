@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, isOutage } from "../api/client";
 import { TOOLS } from "../tools";
-import { when } from "../format";
-import { Avatar, CountBadge, Icon, ICONS, Logo } from "./ui";
+import { Avatar, Icon, ICONS, Logo } from "./ui";
 import NotificationBell, { useNotifications } from "./NotificationBell";
 
 const navClass = ({ isActive }) =>
@@ -46,25 +45,6 @@ export default function Layout() {
     load();
     return () => clearTimeout(timer);
   }, [navigate]);
-
-  // Badge counts per tool from the API (empty unless the user has requests to decide);
-  // refetched on page change, every 10s, and on tab focus.
-  const [counts, setCounts] = useState({});
-  const refreshCounts = useCallback(() => {
-    if (user) api("/auth/me/counts").then(setCounts).catch(() => {});
-  }, [user]);
-  useEffect(refreshCounts, [refreshCounts, pathname]);
-  const hasCounts = Object.keys(counts).length > 0;
-  useEffect(() => {
-    if (!hasCounts) return;
-    // shortcut: polling, not push; switch to SSE/WebSocket if many coordinators are online at once.
-    const id = setInterval(() => document.visibilityState === "visible" && refreshCounts(), 10000);
-    window.addEventListener("focus", refreshCounts);
-    return () => {
-      clearInterval(id);
-      window.removeEventListener("focus", refreshCounts);
-    };
-  }, [hasCounts, refreshCounts]);
 
   const inbox = useNotifications(pathname, Boolean(user));
 
@@ -120,7 +100,6 @@ export default function Layout() {
           <NavLink key={key} to={TOOLS[key].to} className={navClass}>
             <Icon>{TOOLS[key].icon}</Icon>
             <span className="flex-1 truncate">{TOOLS[key].title}</span>
-            <CountBadge count={counts[key]} compact />
           </NavLink>
         ))}
       </nav>
@@ -164,22 +143,7 @@ export default function Layout() {
 
       <main id="main" className="lg:pl-64">
         <div key={pathname} className="mx-auto max-w-5xl px-4 py-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 sm:px-8 sm:py-10">
-          {user.coordinator_contact && (
-            // On every page until it runs or is cancelled: the owner must get the chance to object in time.
-            <div role="alert" className="alert alert-error alert-soft mb-6">
-              <Icon className="mt-px size-4">{ICONS.alert}</Icon>
-              <div className="space-y-1">
-                <p className="font-medium">The coordinator has scheduled your account for deletion on {when(user.deletion_executes_at)}.</p>
-                <p className="whitespace-pre-line break-words">Reason: {user.deletion_reason}</p>
-                <p>
-                  If this is a mistake or you have a problem with it, contact the coordinator at{" "}
-                  <a href={`mailto:${user.coordinator_contact}`} className="font-medium underline">{user.coordinator_contact}</a>{" "}
-                  before then. Only the coordinator can cancel it; once it runs it can't be undone.
-                </p>
-              </div>
-            </div>
-          )}
-          <Outlet context={{ user, counts, refreshCounts }} />
+          <Outlet context={{ user, refreshInbox: inbox.refresh }} />
         </div>
       </main>
     </div>

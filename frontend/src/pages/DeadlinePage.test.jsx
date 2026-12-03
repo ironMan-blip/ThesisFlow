@@ -26,7 +26,7 @@ describe("DeadlinePage (F12)", () => {
     api.mockResolvedValue(timeline({ milestones: [phase("P1", {
       status: "grace", status_label: "Grace time", mine: true, due_at: "2026-11-08T17:59:00Z", grace_days: 3, penalty_per_day: 10,
       submission_status: "late", submitted_at: "2026-11-09T12:00:00Z", late_days: 2, penalty_percent: 20,
-      countdown_to: "2026-11-11T17:59:00Z", countdown_label: "Grace ends in",
+      submission_label: "2 late days · −20%", countdown_to: "2026-11-11T17:59:00Z", countdown_label: "Grace ends in",
     })] }));
     renderPage(<DeadlinePage />);
     expect(await screen.findByText("Your phase")).toBeTruthy();
@@ -41,7 +41,7 @@ describe("DeadlinePage (F12)", () => {
 
   it("shows an on-time submission", async () => {
     api.mockResolvedValue(timeline({ milestones: [phase("P2", {
-      status: "open", mine: true, due_at: "2026-11-20T17:59:00Z", submission_status: "on_time", submitted_at: "2026-11-09T12:00:00Z",
+      status: "open", mine: true, due_at: "2026-11-20T17:59:00Z", submission_status: "on_time", submission_label: "On time", submitted_at: "2026-11-09T12:00:00Z",
     })] }));
     renderPage(<DeadlinePage />);
     expect(await screen.findByText(/On time/)).toBeTruthy();
