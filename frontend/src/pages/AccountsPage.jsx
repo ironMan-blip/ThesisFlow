@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
 import { QUIET_DANGER, Alerts, EmptyState, Icon, ICONS, PageHeader, Person, ReasonDialog, Skeleton } from "../components/ui";
@@ -13,6 +13,8 @@ export default function AccountsPage() {
   const [accounts, setAccounts] = useState(null);
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState(null); // account whose deletion reason is being written
+  const shown = useRef(null); // the dialog keeps its name while it fades out after closing
+  if (deleting) shown.current = deleting;
   const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the account id being deleted
 
   const [role, setRole] = useState("student");
@@ -97,7 +99,7 @@ export default function AccountsPage() {
         )}
       </section>
 
-      <ReasonDialog open={!!deleting} title={`Delete ${deleting?.full_name}'s account?`} confirm="Delete account"
+      <ReasonDialog open={!!deleting} title={`Delete ${shown.current?.full_name}'s account?`} confirm="Delete account"
         busy={busy === deleting?.id} error={error} min={user.min_reason_chars} max={user.max_reason_chars}
         onCancel={() => setDeleting(null)} onSubmit={remove}>
         <strong className="text-red-800">The account is deleted right away and can't be recovered.</strong> The owner is

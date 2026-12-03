@@ -16,7 +16,13 @@ depends_on = None
 def upgrade():
     # Requests that verified their email and waited for the coordinator are approved now, as new ones are.
     op.execute("UPDATE users SET approved = true WHERE NOT approved AND email_verified_at IS NOT NULL")
-    # Only the owner asks for a (delayed) deletion now; the coordinator's deletes don't wait.
+    # The coordinator's deletes don't wait any more: ones already scheduled are made due, so the deletion job runs them
+    # within minutes. Their owners were told the reason when they were scheduled.
+    op.execute(
+        "UPDATE users SET deletion_approved_at = now() - interval '7 days' "
+        "WHERE deletion_approved_at IS NOT NULL AND deletion_requested_by_id IS DISTINCT FROM id"
+    )
+    # Only the owner asks for a (delayed) deletion now.
     op.drop_column("users", "deletion_requested_by_id")
 
 
