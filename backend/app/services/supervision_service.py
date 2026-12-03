@@ -170,8 +170,7 @@ def _notify(db: Session, event: str, thesis: Thesis, supervisor: User | None) ->
         notification_service.notify(
             db, members, "Waiting for placement", "None of your supervisor choices could take your group. The coordinator will place it.", "/thesis"
         )
-        coordinators = db.scalars(select(User).where(User.role == Role.coordinator))
-        notification_service.notify(db, coordinators, "Group needs a supervisor", f"{group} is waiting in the queue.", "/allocation")
+        notification_service.notify(db, notification_service.coordinators(db),"Group needs a supervisor", f"{group} is waiting in the queue.", "/allocation")
 
 
 # ---- the chain of choices -----------------------------------------------------------------------------------

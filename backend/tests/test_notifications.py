@@ -245,8 +245,8 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
     notification_service.send_emails(db)
     assert [(to(m), m["Subject"]) for m in sent] == [("s@x.com", "Your ThesisFlow account was deleted")]
     assert helpers.REASON["reason"] in sent[0].get_body(("plain",)).get_content()
-    # The user's own request alerts nobody but the coordinator's badge.
-    assert _inbox(client, coord)["items"] == []
+    # Each of the user's requests alerts the coordinator in the bell, not only the sidebar badge.
+    assert _titles(client, coord) == ["Account deletion request"] * 2
 
 
 def test_backup_server_takes_over(client, db, monkeypatch):

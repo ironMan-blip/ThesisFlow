@@ -265,6 +265,8 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert [(p["email"], p["deletion_reason"]) for p in pending] == [("s@b.com", REASON["reason"])]
     uid = pending[0]["id"]
     assert client.get("/api/auth/me/counts", headers=coord).json()["deletion_requests"] == 1
+    alert = client.get("/api/notifications", headers=coord).json()["items"][0]
+    assert (alert["title"], alert["link"]) == ("Account deletion request", "/deletion-requests")
     assert run_deletions_due(db) == 0  # 7 days alone do nothing without approval
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=student).status_code == 403
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)

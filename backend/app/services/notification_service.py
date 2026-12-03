@@ -21,7 +21,7 @@ from app.config import settings
 from app.models.milestone import MilestoneTemplate
 from app.models.notification import EmailOutbox, Notification
 from app.models.thesis import Thesis, ThesisStatus
-from app.models.user import User
+from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.schemas.notification import NotificationsOut
 from app.services import progress_service
@@ -60,6 +60,10 @@ def notify(db: Session, users, title: str, body: str, link: str | None = None, d
                 db.add(n)
         except IntegrityError:
             pass
+
+
+def coordinators(db: Session) -> list[User]:
+    return list(db.scalars(select(User).where(User.role == Role.coordinator)))
 
 
 def thesis_people(thesis: Thesis, but: User | None = None) -> list[User]:

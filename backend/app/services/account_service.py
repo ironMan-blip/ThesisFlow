@@ -49,6 +49,10 @@ def request_deletion(db: Session, user: User, reason: str) -> User:
     if locked.deletion_pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "This account's deletion is already requested")
     locked.deletion_requested_at, locked.deletion_reason = datetime.now(timezone.utc), reason
+    notification_service.notify(
+        db, notification_service.coordinators(db), "Account deletion request",
+        f"{locked.full_name} asked to delete their account. Reason: {reason}", "/deletion-requests",
+    )
     db.commit()
     db.refresh(locked)
     return locked

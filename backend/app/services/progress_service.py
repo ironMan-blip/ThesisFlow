@@ -25,6 +25,7 @@ from app.models.proposal import ProposalVersion
 from app.models.semester import Semester
 from app.models.thesis import FORMED, UNREGISTERED, Thesis, ThesisStatus
 from app.models.user import Role, User
+from app.services import notification_service
 
 
 NEXT_PHASE = {Phase.P1: Phase.P2, Phase.P2: Phase.P3}
@@ -411,6 +412,9 @@ def request_restart(db: Session, user: User) -> User:
     if user.restart_pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "Restart already requested, waiting for the coordinator")
     user.restart_requested_at = _now()
+    notification_service.notify(
+        db, notification_service.coordinators(db), "Restart request", f"{user.full_name} asked to restart at P1.", "/restart-requests"
+    )
     db.commit()
     db.refresh(user)
     return user
