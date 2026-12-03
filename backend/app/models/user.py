@@ -33,10 +33,12 @@ VERIFY_MINUTES = VERIFY_WINDOW // timedelta(minutes=1)
 MAX_WRONG_CODES = 10
 # A new code can be asked for this long after the last one.
 RESEND_AFTER = timedelta(seconds=60)
-# A forgot-password code works this long after it is sent. Wrong codes (MAX_WRONG_CODES) only reset once the latest
-# code has lapsed, so asking for new codes can't buy more guesses.
+# A forgot-password code works this long after it is sent.
 RESET_WINDOW = timedelta(minutes=30)
 RESET_MINUTES = RESET_WINDOW // timedelta(minutes=1)
+# Wrong reset codes (MAX_WRONG_CODES) count across codes and only start over this long after the latest code was sent,
+# so asking for new codes can't buy more guesses: at most MAX_WRONG_CODES a day per account.
+RESET_LOCKOUT = timedelta(days=1)
 # A delete the account owner asks for (or a proposal version) waits this long once approved; only the coordinator can cancel it.
 # The coordinator's own account deletes run at once.
 DELETION_DELAY = timedelta(days=7)

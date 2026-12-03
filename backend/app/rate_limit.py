@@ -27,6 +27,8 @@ LOGIN_PER_ACCOUNT_ALL_IPS = 100
 KNOWN_IPS_PER_ACCOUNT = 5
 # Per student, every attempt: each upload is virus-scanned and parsed, and refused ones don't count toward the version cap.
 UPLOADS_PER_USER = 30
+# Per user, review comments and replies together: each one is an alert and an email to everyone on the thesis.
+COMMENTS_PER_USER = 20
 # While Redis is down, wait this long before trying it again, so each request doesn't wait on a dead server.
 REDIS_RETRY_SECONDS = 10
 # Fallback store only: callers choose keys (IDs typed at login), so its size is capped.

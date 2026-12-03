@@ -1,7 +1,7 @@
 """Changing a password while logged in, and resetting a forgotten one with an emailed code."""
 from datetime import timedelta
 
-from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, RESET_WINDOW, Role, User
+from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_WINDOW, Role, User
 from tests.conftest import CODE
 from tests.helpers import auth, me
 
@@ -49,7 +49,7 @@ def test_reset_with_emailed_code(client, db):
     assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 400
 
 
-def test_reset_guesses_are_capped_until_the_code_lapses(client, db):
+def test_reset_guesses_are_capped_for_a_day(client, db):
     headers = auth(client, db, "g@g.bracu.ac.bd")
     id_number = me(client, headers)["id_number"]
     user = db.get(User, me(client, headers)["id"])
@@ -65,8 +65,15 @@ def test_reset_guesses_are_capped_until_the_code_lapses(client, db):
     client.post("/api/auth/password-reset", json={"id_number": id_number})
     assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 400
 
-    # Once it lapses, a new code works.
+    # A lapsed code gives no fresh guesses either: they start over a day after the last code, so at most
+    # MAX_WRONG_CODES guesses a day.
     user.reset_sent_at -= RESET_WINDOW + timedelta(seconds=1)
+    db.commit()
+    client.post("/api/auth/password-reset", json={"id_number": id_number})
+    assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 400
+
+    # Once the lockout is over, a new code works.
+    user.reset_sent_at -= RESET_LOCKOUT
     db.commit()
     client.post("/api/auth/password-reset", json={"id_number": id_number})
     assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 204

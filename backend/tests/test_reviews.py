@@ -227,3 +227,21 @@ def test_version_list_query_count_does_not_grow_with_versions(client, db):
     for _ in range(3):
         add_version()
     assert queries() == one
+
+
+def test_comments_and_replies_are_rate_limited_per_user(client, db, monkeypatch):
+    # Each comment emails everyone on the thesis, so a flood would use up the mail quota sign-up codes need.
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "COMMENTS_PER_USER", 2)
+    h, sup = supervised_student(client, db, "s@x.com")
+    upload(client, h)
+    url = f"/api/proposals/versions/{_latest(client, h)['id']}/threads"
+    assert client.post(url, headers=sup, json={"section": "general", "body": "One"}).status_code == 204
+    thread = _latest(client, h)["threads"][0]
+    replies = f"/api/proposals/threads/{thread['id']}/comments"
+    assert client.post(replies, headers=sup, json={"body": "Two"}).status_code == 204
+    r = client.post(replies, headers=sup, json={"body": "Three"})  # threads and replies share one budget
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    assert client.post(url, headers=sup, json={"section": "general", "body": "Four"}).status_code == 429
+    assert client.post(replies, headers=h, json={"body": "The student has their own"}).status_code == 204

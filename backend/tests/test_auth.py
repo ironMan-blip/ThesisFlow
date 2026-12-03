@@ -113,6 +113,7 @@ def test_faculty_initials(client, db):
         assert register(client, role="faculty", initials=bad).status_code == 422
     r = register(client, role="faculty", initials=" mmr ")  # stored uppercased
     assert r.status_code == 201 and r.json()["initials"] == "MMR"
+    assert verify(client).status_code == 200  # an unverified sign-up doesn't hold its initials (see below)
     r = register(client, email="x@bracu.ac.bd", id_number="87654321", role="faculty", initials="MMR")
     # Same message as an ID or email clash, so sign-up can't be used to list taken initials.
     assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
@@ -202,6 +203,20 @@ def test_a_verified_sign_up_is_an_account_that_cant_be_registered_again(client, 
     assert r.status_code == 409
     assert r.json()["detail"] == REGISTER_TAKEN
     assert db.get(User, old_id).approved  # verified means approved: nothing lapses or gets replaced
+
+
+def test_an_unverified_sign_up_cant_squat_an_id_or_initials(client, db):
+    # Someone without the owner's inbox signs up with their ID and initials under another email, and re-registers
+    # each time it lapses. The real owner's sign-up replaces it instead of waiting forever.
+    squat = register(client, email="squat@bracu.ac.bd", role="faculty", initials="MMR", password="Squatter123").json()["id"]
+    r = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR")
+    assert r.status_code == 201 and db.get(User, squat) is None
+    assert verify(client).status_code == 200
+    assert verify(client, password="Squatter123").status_code == 401  # the squatter's sign-up is gone
+    # A sign-up still waiting for the same email's code is kept: replacing it would give a code guesser fresh tries.
+    assert register(client, email="s@g.bracu.ac.bd", id_number="33333333").status_code == 201
+    r = register(client, email="s@g.bracu.ac.bd", id_number="44444444")
+    assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
 
 
 def test_register_rejects_bad_email_and_weak_password(client):

@@ -253,8 +253,10 @@ def send_emails(db: Session) -> None:
     db.execute(delete(EmailOutbox).where(EmailOutbox.notification_id.is_(None), EmailOutbox.attempts >= MAX_EMAIL_ATTEMPTS))
     db.commit()
     mailer = _Mailer(_servers(), _fake_server())
+    # Direct emails (sign-up and reset codes, which expire) first: a backlog of alerts must not hold them up.
+    first = (EmailOutbox.notification_id.is_(None).desc(), EmailOutbox.id)
     try:
-        for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
+        for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(*first).limit(EMAIL_BATCH)).all():
             row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
             if row is None:
                 continue  # another run has it, or sent it

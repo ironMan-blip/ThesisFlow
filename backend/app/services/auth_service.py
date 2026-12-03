@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import rate_limit
 from app.config import settings
 from app.models.user import (
-    MAX_WRONG_CODES, RESEND_AFTER, RESET_MINUTES, RESET_WINDOW, VERIFY_MINUTES, Role, User,
+    MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, VERIFY_MINUTES, Role, User,
 )
 from app.schemas.user import MAX_PASSWORD, UserCreate
 from app.security import create_access_token, hash_password, verify_password
@@ -101,20 +101,21 @@ def register(db: Session, data: UserCreate) -> User:
     now = datetime.now(timezone.utc)
     # Locked, so a sign-up verifying at the same moment is either seen here as approved, or finds itself gone;
     # never an approved account deleted.
-    clash = (User.id_number == data.id_number) | (User.email == data.email.lower())
+    email = data.email.lower()
+    clash = (User.id_number == data.id_number) | (User.email == email)
     if data.initials:
         clash |= User.initials == data.initials
     rows = db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
-    existing = [u for u in rows if u.id_number == data.id_number or u.email == data.email.lower()]
-    if any(u.approved or now < u.request_expires_at for u in existing):
+    existing = [u for u in rows if u.id_number == data.id_number or u.email == email]
+    # Taken: an account, or a sign-up still waiting for this same email's code. Only that inbox's owner can finish it,
+    # and replacing it would give someone guessing its code a fresh set of tries.
+    if any(u.approved or (u.email == email and now < u.request_expires_at) for u in existing):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
-    # The request lapsed (never verified in time): the new submission replaces it. A lapsed
-    # request also stops reserving its initials; a live holder is refused by create_user.
-    stale = existing + [
-        u for u in rows if u not in existing and u.initials == data.initials and not u.approved
-        and now >= u.request_expires_at
-    ]
+    # Every other unverified sign-up in the way (lapsed, or holding this ID or initials under another email) is
+    # replaced: it proves nothing yet, so it must not keep the real owner of an ID or initials out by re-registering.
+    # An approved holder of the initials is refused by create_user.
+    stale = [u for u in rows if not u.approved]
     for u in stale:
         db.delete(u)
     db.flush()
@@ -213,8 +214,8 @@ def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[Us
     # Locked: parallel guesses must each count, and a code sent meanwhile must be seen.
     user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
     now = datetime.now(timezone.utc)
-    if user is None:  # the request lapsed and was removed just now
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"You didn't verify your email within {VERIFY_MINUTES} minutes. Register again")
+    if user is None:  # removed just now: it lapsed, or a new sign-up with this ID or initials replaced it
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-up is no longer waiting for a code. Register again")
     if user.approved:
         raise HTTPException(status.HTTP_409_CONFLICT, "Your email is already verified")
     if lapsed := _lapsed(user, now):
@@ -283,10 +284,10 @@ def request_password_reset(db: Session, id_number: str) -> None:
     if user.reset_sent_at:
         if now < user.reset_sent_at + RESEND_AFTER:
             return
-        if now >= user.reset_sent_at + RESET_WINDOW:
+        if now >= user.reset_sent_at + RESET_LOCKOUT:
             user.reset_attempts = 0
         elif user.reset_attempts >= MAX_WRONG_CODES:
-            return  # out of guesses: no new code (which would move the window) until this one lapses
+            return  # out of guesses: no new code (which would restart the lockout) until it ends
     code = new_code()
     user.reset_code_hash, user.reset_sent_at = _code_hash(user, f"reset:{code}"), now
     notification_service.email_without_account(

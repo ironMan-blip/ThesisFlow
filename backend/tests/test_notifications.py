@@ -273,3 +273,17 @@ def test_backup_server_takes_over(client, db, monkeypatch):
     sent = fake_smtp(monkeypatch, connect=down, backup={"connect": down})
     notification_service.send_emails(db)
     assert sent == [] and {(r.sent_at, r.attempts) for r in rows()} == {(None, 0)}
+
+
+def test_codes_go_out_before_a_backlog_of_alerts(client, db, monkeypatch):
+    # Sign-up and reset codes expire: a flood of alerts queued first must not hold them past their window.
+    h, _ = supervised_student(client, db, "s@x.com")
+    user = db.get(User, me(client, h)["id"])
+    monkeypatch.setattr(notification_service, "EMAIL_BATCH", 3)
+    for i in range(3):
+        notification_service.notify(db, [user], f"Alert {i}", "body")
+    notification_service.email_without_account(db, "new@x.com", "New", "Your code")
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert [m["Subject"] for m in sent] == ["Your code", "Alert 0", "Alert 1"]

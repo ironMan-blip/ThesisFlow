@@ -5,6 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import rate_limit
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
@@ -101,8 +102,15 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
     db.commit()
 
 
+def _limit_comments(user: User) -> None:
+    # Each comment emails everyone on the thesis, so a flood would use up the mail quota the sign-up codes need.
+    if retry := rate_limit.hit(("comment", str(user.id)), rate_limit.COMMENTS_PER_USER):
+        raise rate_limit.too_many(retry)
+
+
 def open_thread(db: Session, user: User, version_id: int, section: ProposalSection, body: str) -> None:
     """A supervisor or joined co-supervisor comments on one section of the latest version."""
+    _limit_comments(user)
     version = db.get(ProposalVersion, version_id)
     thesis = _open_thesis(db, user, version)  # can_view limits faculty to their own theses
     _require_latest(db, thesis, version)
@@ -125,6 +133,7 @@ def _thread(db: Session, user: User, thread_id: int) -> tuple[FeedbackThread, Th
 
 def reply(db: Session, user: User, thread_id: int, body: str) -> None:
     """Any group member or reviewer replies to an open thread, on any version."""
+    _limit_comments(user)
     thread, thesis = _thread(db, user, thread_id)
     if thread.resolved:
         raise HTTPException(status.HTTP_409_CONFLICT, "This comment is resolved, so it takes no more replies")
