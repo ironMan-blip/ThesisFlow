@@ -102,7 +102,7 @@ def test_only_coordinator_sets_deadlines_and_input_is_checked(client, db):
     p1 = by_phase(res)["P1"]
     assert p1["closes_at"].startswith("2099-11-03T23:59")
     assert p1["late_days"] is None and p1["submission_status"] is None  # staff get no personal late count
-    assert by_phase(res)["P2"]["status"] == "not_set"
+    assert (by_phase(res)["P2"]["status"], by_phase(res)["P2"]["status_label"]) == ("not_set", "Not set")
     assert res.json()["can_edit"] is True
     assert client.get("/api/milestones", headers=student).json()["can_edit"] is False
 
@@ -298,7 +298,8 @@ def test_coordinator_sets_the_p1_registration_window(client, db):
     assert res.status_code == 200
     assert (res.json()["registration_open"], res.json()["registration_closes_local"]) == (False, local(now + timedelta(days=3)))
     form_group(client, db, s, sup)
-    assert client.get("/api/milestones", headers=s).json()["registration_status"] == "upcoming"
+    res = client.get("/api/milestones", headers=s).json()
+    assert (res["registration_status"], res["registration_status_label"]) == ("upcoming", "Not open yet")
     assert client.get("/api/theses/mine", headers=s).json()["registration_upcoming"] is True
     res = client.post("/api/theses/mine/register", headers=s)
     assert (res.status_code, res.json()["detail"]) == (409, "P1 registration hasn't opened yet")

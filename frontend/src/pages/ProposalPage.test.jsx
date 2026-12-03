@@ -25,7 +25,7 @@ describe("ProposalPage (F11)", () => {
   });
 
   it("lists every version with its review status and a link to the review page", async () => {
-    api.mockResolvedValue(proposal({ versions: [version({ id: 2, version_no: 2, review_status: "approved" }), version({ is_latest: false })] }));
+    api.mockResolvedValue(proposal({ versions: [version({ id: 2, version_no: 2, review_status: "approved", review_status_label: "Approved" }), version({ is_latest: false })] }));
     renderPage(<ProposalPage />);
     expect(await screen.findByText("v2")).toBeTruthy();
     expect(screen.getByText("v1")).toBeTruthy();

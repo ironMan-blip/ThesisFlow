@@ -21,6 +21,18 @@ SECTION_LABELS = {
     ProposalSection.timeline: "Timeline",
     ProposalSection.references: "References",
 }
+REVIEW_STATUS_LABELS = {
+    ReviewStatus.pending: "Awaiting review",
+    ReviewStatus.approved: "Approved",
+    ReviewStatus.changes_requested: "Changes requested",
+    ReviewStatus.rejected: "Rejected",
+}
+TITLE_CHANGE_LABELS = {
+    "pending": "Waiting for your supervisor",
+    "approved": "Approved",
+    "rejected": "Rejected by your supervisor",
+    "expired": "Expired: not accepted in time",
+}
 # What the supervisor may decide (ReviewIn refuses pending), in the order the form offers them.
 DECISION_LABELS = {
     ReviewStatus.approved: "Approve",
@@ -131,6 +143,11 @@ class ProposalVersionOut(BaseModel):
 
     @computed_field
     @property
+    def review_status_label(self) -> str:
+        return REVIEW_STATUS_LABELS[self.review_status]
+
+    @computed_field
+    @property
     def size_label(self) -> str:
         return f"{max(1, round(self.size_bytes / 1024))} KB"
 
@@ -168,6 +185,11 @@ class TitleChangeOut(BaseModel):
     created_at: datetime
     expires_at: datetime  # the supervisor must accept before this
     status: Literal["pending", "approved", "rejected", "expired"]
+
+    @computed_field
+    @property
+    def status_label(self) -> str:
+        return TITLE_CHANGE_LABELS[self.status]
 
 
 class ProposalOut(BaseModel):

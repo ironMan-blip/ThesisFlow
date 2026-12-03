@@ -131,6 +131,17 @@ class UserOut(BaseModel):
     min_reason_chars: int = MIN_REASON_CHARS
     max_reason_chars: int = MAX_REASON_CHARS
 
+    # The owner's own deletion, as the Account page words it: asked and waiting, approved by the coordinator,
+    # or scheduled by the coordinator unasked. None with no deletion pending.
+    @computed_field
+    @property
+    def deletion_state(self) -> Literal["requested", "approved", "scheduled"] | None:
+        if not self.deletion_pending:
+            return None
+        if self.deletion_executes_at is None:
+            return "requested"
+        return "scheduled" if self.deletion_by_coordinator else "approved"
+
     @computed_field
     @property
     def coordinator_contact(self) -> str | None:

@@ -127,7 +127,7 @@ export default function ProposalPage() {
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                     <VersionInfo v={v} abstract />
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <ReviewBadge status={v.review_status} />
+                      <ReviewBadge v={v} />
                       <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                     </div>
                   </div>
@@ -144,12 +144,7 @@ export default function ProposalPage() {
   );
 }
 
-const CHANGE_BADGE = {
-  pending: ["Waiting for your supervisor", "badge-soft badge-warning"],
-  approved: ["Approved", "badge-soft badge-primary"],
-  rejected: ["Rejected by your supervisor", "badge-soft"],
-  expired: ["Expired: not accepted in time", "badge-soft"],
-};
+const CHANGE_TONE = { pending: "badge-soft badge-warning", approved: "badge-soft badge-primary", rejected: "badge-soft", expired: "badge-soft" };
 
 function TitleChange({ proposal, setProposal }) {
   const { busy, error, notice, run } = useAction();
@@ -162,7 +157,6 @@ function TitleChange({ proposal, setProposal }) {
       return `Change requested. Your supervisor has ${proposal.title_change_days} days to accept it.`;
     });
   };
-  const [label, tone] = change ? CHANGE_BADGE[change.status] : [];
   return (
     <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
       <div>
@@ -175,7 +169,7 @@ function TitleChange({ proposal, setProposal }) {
         <div className="space-y-1 rounded-lg bg-zinc-50 px-4 py-3 text-sm ring-1 ring-zinc-200/70 ring-inset">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">Your request: "{change.title}"</span>
-            <span className={`badge badge-sm ${tone}`}>{label}</span>
+            <span className={`badge badge-sm ${CHANGE_TONE[change.status]}`}>{change.status_label}</span>
           </div>
           {change.status === "pending" && <p className="text-zinc-500">Your supervisor must accept by {when(change.expires_at)}.</p>}
           <p className="whitespace-pre-line break-words text-zinc-600">{change.abstract}</p>

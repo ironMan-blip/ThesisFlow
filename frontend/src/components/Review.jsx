@@ -2,16 +2,11 @@ import { api } from "../api/client";
 import { when } from "../format";
 
 // Proposal review (F13): the supervisor's decision on a version, and section comment threads with replies.
-const STATUS = {
-  pending: ["Awaiting review", "badge-soft"],
-  approved: ["Approved", "badge-soft badge-success"],
-  changes_requested: ["Changes requested", "badge-soft badge-warning"],
-  rejected: ["Rejected", "badge-soft badge-error"],
-};
+const TONE = { pending: "badge-soft", approved: "badge-soft badge-success", changes_requested: "badge-soft badge-warning", rejected: "badge-soft badge-error" };
 
-export function ReviewBadge({ status }) {
-  const [label, tone] = STATUS[status];
-  return <span className={`badge badge-sm ${tone}`}>{label}</span>;
+// v: a proposal version; the API gives its status and label.
+export function ReviewBadge({ v }) {
+  return <span className={`badge badge-sm ${TONE[v.review_status]}`}>{v.review_status_label}</span>;
 }
 
 // v: a version from GET /proposals/review, whose can_* flags say what the viewer may do. board: that response, for

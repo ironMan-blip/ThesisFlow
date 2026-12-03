@@ -168,7 +168,7 @@ export default function ThesesPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                       <VersionInfo v={v} />
                       <div className="flex flex-wrap items-center gap-2">
-                        <ReviewBadge status={v.review_status} />
+                        <ReviewBadge v={v} />
                         <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                       </div>
                       </div>

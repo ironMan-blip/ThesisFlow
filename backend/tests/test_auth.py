@@ -263,6 +263,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert r.status_code == 200 and me["deletion_pending"] is True and me["deletion_by_coordinator"] is False
     assert me["coordinator_contact"] is None  # their own request: no "contact the coordinator" message
     assert me["deletion_reason"] == REASON["reason"] and me["deletion_executes_at"] is None  # no clock until approved
+    assert me["deletion_state"] == "requested"
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 409
 
     assert client.get("/api/auth/deletion-requests", headers=student).status_code == 403
@@ -274,6 +275,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=student).status_code == 403
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert approved.status_code == 200 and approved.json()["deletion_executes_at"] is not None
+    assert approved.json()["deletion_state"] == "approved"
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord).status_code == 404  # once
     assert client.get("/api/auth/me/counts", headers=coord).json()["deletion_requests"] == 0  # decided
     assert account_service.run_due_deletions(db) == 0  # approved, but the 7 days aren't over

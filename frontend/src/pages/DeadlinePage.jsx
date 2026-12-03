@@ -5,13 +5,13 @@ import { when } from "../format";
 import { useAction } from "../useAction";
 import SemesterSetup from "./SemesterSetup";
 
-// status -> [label, badge tone, timeline dot]
+// status -> [badge tone, timeline dot]; the API gives each status its label.
 const STATUS = {
-  not_set: ["Not set", "badge-soft", "bg-zinc-300"],
-  upcoming: ["Not open yet", "badge-soft", "bg-zinc-300"], // P1 registration only
-  open: ["Open", "badge-soft badge-primary", "bg-teal-600"],
-  grace: ["Grace time", "badge-soft badge-warning", "bg-amber-500"],
-  closed: ["Closed", "badge-soft", "bg-zinc-400"],
+  not_set: ["badge-soft", "bg-zinc-300"],
+  upcoming: ["badge-soft", "bg-zinc-300"], // P1 registration only
+  open: ["badge-soft badge-primary", "bg-teal-600"],
+  grace: ["badge-soft badge-warning", "bg-amber-500"],
+  closed: ["badge-soft", "bg-zinc-400"],
 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -128,7 +128,7 @@ export default function DeadlinePage() {
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">P1 registration</h2>
-            <span className={`badge badge-sm ${STATUS[data.registration_status][1]}`}>{STATUS[data.registration_status][0]}</span>
+            <span className={`badge badge-sm ${STATUS[data.registration_status][0]}`}>{data.registration_status_label}</span>
           </div>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
             <div><dt className="text-zinc-500">Opens</dt><dd className="font-medium">{data.registration_opens_at ? when(data.registration_opens_at) : "Not set"}</dd></div>
@@ -158,14 +158,14 @@ export default function DeadlinePage() {
       ) : (
         <ol className="relative space-y-4 border-l border-zinc-200 pl-6">
           {data.milestones.map((m) => {
-            const [label, tone, dot] = STATUS[m.status];
+            const [tone, dot] = STATUS[m.status];
             return (
               <li key={`${data.semester_id}-${m.phase}`} className={`card bg-base-100 shadow-xs relative p-6 ${m.mine ? "ring-2 ring-teal-600/40" : "ring-1 ring-base-300"}`}>
                 <span className={`absolute -left-[31px] top-8 size-3 rounded-full ring-4 ring-zinc-50 ${dot}`} aria-hidden="true" />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg font-semibold">{m.phase}</h2>
-                    <span className={`badge badge-sm ${tone}`}>{label}</span>
+                    <span className={`badge badge-sm ${tone}`}>{m.status_label}</span>
                     {m.semester_name && <span className="badge badge-sm badge-soft">For {m.semester_name}</span>}
                     {m.mine && <span className="badge badge-sm badge-primary">Your phase</span>}
                   </div>

@@ -24,7 +24,7 @@ describe("DeadlinePage (F12)", () => {
 
   it("shows the student's late days and penalty from the API", async () => {
     api.mockResolvedValue(timeline({ milestones: [phase("P1", {
-      status: "grace", mine: true, due_at: "2026-11-08T17:59:00Z", grace_days: 3, penalty_per_day: 10,
+      status: "grace", status_label: "Grace time", mine: true, due_at: "2026-11-08T17:59:00Z", grace_days: 3, penalty_per_day: 10,
       submission_status: "late", submitted_at: "2026-11-09T12:00:00Z", late_days: 2, penalty_percent: 20,
       countdown_to: "2026-11-11T17:59:00Z", countdown_label: "Grace ends in",
     })] }));

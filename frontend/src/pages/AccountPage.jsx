@@ -47,14 +47,14 @@ export default function AccountPage() {
           later. You can't take the request back: only the coordinator can reject or cancel it. Your thesis and proposal versions stay archived.
         </p>
 
-        {me.deletion_pending ? (
+        {me.deletion_state ? (
           <div role="status" className="space-y-1 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-600/20 ring-inset">
             <p className="font-medium">
-              {me.deletion_executes_at
-                ? `${me.deletion_by_coordinator ? "The coordinator scheduled your account for deletion" : "Approved: your account will be deleted"} on ${when(me.deletion_executes_at)}.`
-                : "Deletion requested. Waiting for the coordinator to decide."}
+              {me.deletion_state === "requested"
+                ? "Deletion requested. Waiting for the coordinator to decide."
+                : `${me.deletion_state === "scheduled" ? "The coordinator scheduled your account for deletion" : "Approved: your account will be deleted"} on ${when(me.deletion_executes_at)}.`}
             </p>
-            <p>Only the coordinator can {me.deletion_executes_at ? "cancel it before then" : "reject it"}.</p>
+            <p>Only the coordinator can {me.deletion_state === "requested" ? "reject it" : "cancel it before then"}.</p>
             {me.coordinator_contact && (
               <p>If you have a problem with it, contact the coordinator at <a href={`mailto:${me.coordinator_contact}`} className="font-medium underline">{me.coordinator_contact}</a> before then.</p>
             )}

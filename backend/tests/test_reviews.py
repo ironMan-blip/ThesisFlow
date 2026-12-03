@@ -54,7 +54,7 @@ def test_supervisor_comments_student_replies_and_decides(client, db):
     assert (new["review_status"], old["review_status"]) == ("pending", "changes_requested")
     assert client.put(f"{url}/review", headers=sup, json={"status": "approved"}).status_code == 409
     assert client.put(f"/api/proposals/versions/{new['id']}/review", headers=sup, json={"status": "approved"}).status_code == 204
-    assert _latest(client, h)["review_status"] == "approved"
+    assert (_latest(client, h)["review_status"], _latest(client, h)["review_status_label"]) == ("approved", "Approved")
 
 
 def test_only_the_theses_own_reviewers_can_act(client, db):
