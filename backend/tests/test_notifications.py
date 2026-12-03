@@ -12,6 +12,7 @@ from app.models.user import Role, User
 from app.services import notification_service
 from app.services.progress_service import current_semester_id
 from tests import helpers
+from tests.conftest import CODE
 from tests.helpers import auth, me, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
@@ -196,13 +197,20 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     body = {"email": "a@g.bracu.ac.bd", "id_number": "22222222", "full_name": "A", "password": "Password123", "role": "student"}
 
-    uid = client.post("/api/auth/register", json=body).json()["id"]
-    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
-    notification_service.send_emails(db)
-    assert [(to(m), m["Subject"]) for m in sent] == [("a@g.bracu.ac.bd", "Your ThesisFlow sign-up was not approved")]
-    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so no address of a non-user is kept
+    verify = {"id_number": "22222222", "password": "Password123", "code": CODE}
 
     uid = client.post("/api/auth/register", json=body).json()["id"]
+    notification_service.send_emails(db)
+    assert [(to(m), m["Subject"]) for m in sent] == [("a@g.bracu.ac.bd", f"Your ThesisFlow verification code: {CODE}")]
+    assert f"Your ThesisFlow verification code is {CODE}." in sent[0].get_body(("plain",)).get_content()
+    assert client.post("/api/auth/verify-email", json=verify).status_code == 200
+    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
+    notification_service.send_emails(db)
+    assert [(to(m), m["Subject"]) for m in sent[1:]] == [("a@g.bracu.ac.bd", "Your ThesisFlow sign-up was not approved")]
+    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so no address (or code) of a non-user is kept
+
+    uid = client.post("/api/auth/register", json=body).json()["id"]
+    client.post("/api/auth/verify-email", json=verify)
     client.post(f"/api/auth/registration-requests/{uid}/approve", headers=coord)
     notification_service.send_emails(db)
     assert sent[-1]["Subject"] == "Your ThesisFlow account is approved"

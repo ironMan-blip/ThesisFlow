@@ -84,10 +84,10 @@ export const RegistrationRequestsPage = () => (
   <RequestsPage
     path="/auth/registration-requests"
     title="Registration requests"
-    intro={(u) => `Students and faculty who registered wait here until you approve them. Please review each request within ${u.review_hours} hours.`}
+    intro={(u) => `Students and faculty who registered and verified their email wait here until you approve them. Please review each request within ${u.review_hours} hours of it arriving.`}
     approved="was approved and can now log in"
     rejected="was rejected"
-    dateField="created_at"
+    dateField="email_verified_at"
   />
 );
 

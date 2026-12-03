@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     smtp_backup_user: str | None = None
     smtp_backup_password: str | None = None
     smtp_backup_sender: str | None = None
+    # Fake mail for testing: a mail catcher (Mailpit in docker-compose) that keeps every email it gets and sends none on.
+    # Set, it lets sign-up take the fake domains (schemas.user.TEST_EMAIL_DOMAINS), and every email to a .test address
+    # goes here instead of the SMTP servers above. Unset, .test addresses get no email at all.
+    fake_mail_host: str | None = None
+    fake_mail_port: int = 1025
     # Where users open the app; emails link here. Not a secret.
     app_url: str = "http://localhost:5174"
     jwt_expire_minutes: int = 60 * 24

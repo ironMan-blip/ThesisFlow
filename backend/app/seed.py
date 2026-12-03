@@ -3,6 +3,10 @@
 Dev only. Every seeded account uses the password in SEED_PASSWORD. The coordinator comes from ADMIN_NAME /
 ADMIN_EMAIL / ADMIN_ID_NUMBER / ADMIN_PASSWORD. One transaction: it stops if the data is already there.
 
+Every seeded account is fake: its email is on the reserved .test domain (schemas.user.TEST_EMAIL_DOMAINS), so no real
+inbox gets its mail; with FAKE_MAIL_HOST set (docker-compose does) it lands in the fake inbox, Mailpit at
+http://localhost:8025. Run again on a database seeded before this, it moves those accounts to the fake domains.
+
 Seeds: 5 faculty; thesis groups in every state (pending, formed, active with uploads and meetings, co-supervised,
 P2, frozen), with proposal review (a decided older version and open comment threads); a ready group with no thesis; a 2-member group inviting the demo student; loose students with
 teammate-finder profiles; one sign-up awaiting approval, one deletion request, one restart request, one title change.
@@ -10,6 +14,8 @@ teammate-finder profiles; one sign-up awaiting approval, one deletion request, o
 
 import uuid
 from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
 
 from app import uploads
 from app.config import settings
@@ -21,15 +27,32 @@ from app.models import (
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ReviewStatus
 from app.models.group import Group, GroupMember, Invitation, StudentProfile
 from app.models.user import Role
+from app.schemas.user import EMAIL_DOMAINS, TEST_EMAIL_DOMAINS
 from app.security import hash_password
 from app.services import auth_service, progress_service
 
+STUDENT_DOMAIN = TEST_EMAIL_DOMAINS[Role.student]
+
+
+def _fake_old_seed(db) -> int:
+    """Earlier seeds gave the accounts real-looking BRACU addresses, which real email now reaches: move them to the
+    fake domains. Only seeded accounts (by their seeded IDs and real-domain addresses). Returns how many moved."""
+    seeded = [f for _, f, _, _ in FACULTY] + [str(i) for i in range(10000001, 10000100)]
+    moved = 0
+    for u in db.scalars(select(User).where(User.id_number.in_(seeded))):
+        local, _, domain = u.email.partition("@")
+        if domain == EMAIL_DOMAINS.get(u.role):
+            u.email = f"{local}@{TEST_EMAIL_DOMAINS[u.role]}"
+            moved += 1
+    db.commit()
+    return moved
+
 FACULTY = [
-    ("faculty@bracu.ac.bd", "20000001", "Demo Faculty", "DF"),
-    ("ahsan.habib@bracu.ac.bd", "20000002", "Ahsan Habib", "AH"),
-    ("nusrat.jahan@bracu.ac.bd", "20000003", "Nusrat Jahan", "NJ"),
-    ("tanvir.rahman@bracu.ac.bd", "20000004", "Tanvir Rahman", "TR"),
-    ("farzana.akter@bracu.ac.bd", "20000005", "Farzana Akter", "FA"),
+    ("faculty@bracu.test", "20000001", "Demo Faculty", "DF"),
+    ("ahsan.habib@bracu.test", "20000002", "Ahsan Habib", "AH"),
+    ("nusrat.jahan@bracu.test", "20000003", "Nusrat Jahan", "NJ"),
+    ("tanvir.rahman@bracu.test", "20000004", "Tanvir Rahman", "TR"),
+    ("farzana.akter@bracu.test", "20000005", "Farzana Akter", "FA"),
 ]
 
 # (group name, state, supervisor, co-supervisor, versions, title, members). The first member leads and asked.
@@ -91,12 +114,12 @@ def main():
 
     with SessionLocal() as db:
         if auth_service.get_by_id_number(db, FACULTY[0][1]):
-            raise SystemExit("Seed data already present")
+            raise SystemExit(f"Seed data already present; moved {_fake_old_seed(db)} seeded accounts to fake emails")
 
         def user(name, role=Role.student, email=None, id_number=None, **kw):
-            email = email or f"{name.lower().replace(' ', '.')}@g.bracu.ac.bd"
+            email = email or f"{name.lower().replace(' ', '.')}@{STUDENT_DOMAIN}"
             u = User(email=email, id_number=id_number or str(next(ids)), full_name=name, password_hash=pw_hash,
-                     role=role, **kw)
+                     role=role, email_verified_at=now, **kw)
             db.add(u)
             return u
 
@@ -114,7 +137,7 @@ def main():
 
         loose = {}
         for name, interests, skills in LOOSE:
-            email = "student@g.bracu.ac.bd" if name == "Demo Student" else None
+            email = f"student@{STUDENT_DOMAIN}" if name == "Demo Student" else None
             loose[name] = user(name, email=email)
             db.flush()
             db.add(StudentProfile(user_id=loose[name].id, interests=interests, skills=skills,

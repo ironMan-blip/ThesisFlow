@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, same_origin
 from app.models.user import User
-from app.schemas.user import SignupOptionsOut, Token, UserCreate, UserOut
+from app.schemas.user import ResendCodeIn, SignupOptionsOut, Token, UserCreate, UserOut, VerifyEmailIn
 from app.config import settings
 from app.security import DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
 from app.services import auth_service
@@ -26,12 +26,27 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     return auth_service.register(db, data)
 
 
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+# The sign-up's code from its email. Sent with its ID and password, so only who registered can verify.
+@router.post("/verify-email", response_model=UserOut, dependencies=[Depends(same_origin)])
+def verify_email(request: Request, data: VerifyEmailIn, db: Session = Depends(get_db)):
+    return auth_service.verify_email(db, data.id_number, data.password, data.code, _ip(request))
+
+
+@router.post("/verify-email/resend", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+def resend_code(request: Request, data: ResendCodeIn, db: Session = Depends(get_db)):
+    auth_service.resend_code(db, data.id_number, data.password, _ip(request))
+
+
 @router.post("/login", response_model=Token, dependencies=[Depends(same_origin)])
 def login(
     request: Request, response: Response, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
     # OAuth2 form uses "username"; we treat it as the 8-digit ID number.
-    ip = request.client.host if request.client else "unknown"
+    ip = _ip(request)
     device = device_account(request.cookies.get(DEVICE_COOKIE))
     token = auth_service.login(db, form.username, form.password, ip, device)
     # Renewed on every login. HttpOnly and only sent to this route: page scripts never see it.

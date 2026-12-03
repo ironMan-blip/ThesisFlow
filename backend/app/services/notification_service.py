@@ -6,13 +6,14 @@ The background loop in main.py sends reminders and waiting emails every minute.
 import logging
 import smtplib
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
 from html import escape
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,8 @@ REMINDERS = ((timedelta(days=1), "1 day"), (timedelta(days=3), "3 days"))
 INBOX_SIZE = 30
 MAX_EMAIL_ATTEMPTS = 5
 EMAIL_BATCH = 50
+# Set by main.py's email loop: wakes it to send at once (a verification code can't wait a minute). None in tests.
+on_queued: Callable[[], None] | None = None
 
 
 def _now() -> datetime:
@@ -114,6 +117,12 @@ class _Server:
     user: str | None
     password: str | None
     sender: str
+    tls: bool = True
+
+
+def is_fake(email: str) -> bool:
+    # Reserved for testing (RFC 2606): no real inbox has a .test address.
+    return email.lower().endswith(".test")
 
 
 def _servers() -> list[_Server]:
@@ -129,23 +138,35 @@ def _servers() -> list[_Server]:
     ]
 
 
-def _message(sender: str, email: str, name: str | None, subject: str, link: str | None = None) -> EmailMessage:
-    """One email. Only the subject (the app's own alert title) and the app's own link go in: never user text."""
+def _fake_server() -> _Server | None:
+    """The mail catcher for .test addresses (fake mail for testing), if set up. Plain SMTP inside docker, no login."""
+    host = settings.fake_mail_host
+    return host and _Server(host, settings.fake_mail_port, None, None, "thesisflow@thesisflow.test", tls=False)
+
+
+def _message(
+    sender: str, email: str, name: str | None, subject: str, link: str | None = None, text: str | None = None
+) -> EmailMessage:
+    """One email. Only the app's own words go in (the alert title, or text it wrote, such as a code) and its own link:
+    never user text."""
     url = settings.app_url.rstrip("/") + (link or "/")
+    text = text or f"{subject}."
     msg = EmailMessage()
     msg["From"] = formataddr(("ThesisFlow", sender))
     msg["To"] = formataddr((name or "", email))
     msg["Subject"] = subject
-    msg.set_content(f"{subject}.\n\nOpen ThesisFlow to see the details: {url}")
-    msg.add_alternative(
-        f'<p>{escape(subject)}.</p><p><a href="{escape(url)}">Open ThesisFlow</a> to see the details.</p>', subtype="html"
-    )
+    msg.set_content(f"{text}\n\nOpen ThesisFlow: {url}")
+    paragraphs = "".join(f"<p>{escape(p)}</p>" for p in text.split("\n\n"))
+    msg.add_alternative(f'{paragraphs}<p><a href="{escape(url)}">Open ThesisFlow</a></p>', subtype="html")
     return msg
 
 
-def email_without_account(db: Session, email: str, name: str, subject: str) -> None:
-    """Queue an email for someone with no account to hold an alert (a rejected sign-up). The caller commits."""
-    db.add(EmailOutbox(to_email=email, to_name=name, subject=subject[:200]))
+def email_without_account(db: Session, email: str, name: str, subject: str, body: str | None = None) -> None:
+    """Queue an email for someone with no account to hold an alert: a sign-up's verification code, its rejection or
+    expiry. Sent as soon as the caller commits."""
+    db.add(EmailOutbox(to_email=email, to_name=name, subject=subject[:200], body=body))
+    if on_queued is not None:
+        event.listen(db, "after_commit", lambda _: on_queued(), once=True)
 
 
 def _server_down(exc: Exception) -> bool:
@@ -164,24 +185,29 @@ class _Mailer:
     """Sends over the first server that takes the email, one login per server per round. A server that is down is
     skipped for the rest of the round, so an outage of one costs one try, not one per email."""
 
-    def __init__(self, servers: list[_Server]):
+    def __init__(self, servers: list[_Server], fake: _Server | None = None):
         self.servers = servers
+        self.fake = [fake] if fake else []
         self.open: dict[_Server, smtplib.SMTP] = {}
         self.down: set[_Server] = set()
 
-    def all_down(self) -> bool:
-        return len(self.down) == len(self.servers)
+    def servers_for(self, email: str) -> list[_Server]:
+        # A .test address never reaches a real server, whatever is set up: only the mail catcher, or nothing.
+        return self.fake if is_fake(email) else self.servers
 
-    def send(self, email: str, name: str | None, subject: str, link: str | None = None) -> None:
+    def all_down(self, email: str) -> bool:
+        return all(s in self.down for s in self.servers_for(email))
+
+    def send(self, email: str, name: str | None, subject: str, link: str | None = None, text: str | None = None) -> None:
         """Raises the last server's error if no server took it."""
         error: Exception | None = None
-        for server in self.servers:
+        for server in self.servers_for(email):
             if server in self.down:
                 continue
             try:
                 if server not in self.open:
                     self.open[server] = self._connect(server)
-                self.open[server].send_message(_message(server.sender, email, name, subject, link))
+                self.open[server].send_message(_message(server.sender, email, name, subject, link, text))
                 return
             except Exception as exc:  # noqa: BLE001 - any failure: try the next server
                 error = exc
@@ -195,7 +221,8 @@ class _Mailer:
     def _connect(server: _Server) -> smtplib.SMTP:
         smtp = smtplib.SMTP(server.host, server.port, timeout=10)
         try:
-            smtp.starttls(context=ssl.create_default_context())
+            if server.tls:
+                smtp.starttls(context=ssl.create_default_context())
             if server.user:
                 smtp.login(server.user, server.password or "")
         except Exception:
@@ -222,8 +249,10 @@ def send_emails(db: Session) -> None:
     round, up to MAX_EMAIL_ATTEMPTS times; if every server is down, the round stops and no email loses a try."""
     # shortcut: a crash between the server accepting and the commit resends that one email; rare enough to accept.
     waiting = (EmailOutbox.sent_at.is_(None)) & (EmailOutbox.attempts < MAX_EMAIL_ATTEMPTS)
-    servers = _servers()
-    mailer = _Mailer(servers)
+    # A direct email no server took in all its tries: keep no address (or code) of someone who has no account.
+    db.execute(delete(EmailOutbox).where(EmailOutbox.notification_id.is_(None), EmailOutbox.attempts >= MAX_EMAIL_ATTEMPTS))
+    db.commit()
+    mailer = _Mailer(_servers(), _fake_server())
     try:
         for outbox_id in db.scalars(select(EmailOutbox.id).where(waiting).order_by(EmailOutbox.id).limit(EMAIL_BATCH)).all():
             row = db.scalar(select(EmailOutbox).where(EmailOutbox.id == outbox_id, waiting).with_for_update(skip_locked=True))
@@ -235,21 +264,22 @@ def send_emails(db: Session) -> None:
             else:
                 # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
                 # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
-                to = (row.to_email, row.to_name, row.subject, None) if n is None else (
-                    n.user.email, n.user.full_name, n.title, n.link
+                to = (row.to_email, row.to_name, row.subject, None, row.body) if n is None else (
+                    n.user.email, n.user.full_name, n.title, n.link, None
                 )
                 try:
-                    if servers:
+                    if mailer.servers_for(to[0]):
                         mailer.send(*to)
                     else:
-                        # Email not set up: the bell still has it. Dropped, so setting it up later sends no backlog.
-                        log.info("Email not sent (no SMTP_HOST): %s", to[2])
+                        # Email not set up (or no fake mail for a .test address): the bell still has it. Dropped, so
+                        # setting it up later sends no backlog.
+                        log.info("Email not sent (no %s): %s", "FAKE_MAIL_HOST" if is_fake(to[0]) else "SMTP_HOST", to[2])
                     if n is None:
                         db.delete(row)  # sent: keep no address of someone who has no account
                     else:
                         row.sent_at = _now()
                 except Exception as exc:  # noqa: BLE001 - no server took it: keep it for the next round
-                    if mailer.all_down():
+                    if mailer.all_down(to[0]):
                         # Not this email's fault: without this, an outage would use up every waiting email's tries.
                         db.rollback()
                         log.warning("Every email server is unavailable, emails wait for the next round: %s", exc)

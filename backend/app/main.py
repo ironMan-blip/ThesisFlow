@@ -33,8 +33,11 @@ log = logging.getLogger(__name__)
 def _run_due_deletions() -> None:
     with SessionLocal() as db:
         accounts = account_service.run_due_deletions(db)
+        signups = account_service.purge_lapsed_signups(db)
     if accounts:
         log.info("Scheduled deletions ran: %s accounts", accounts)
+    if signups:
+        log.info("Lapsed sign-ups removed: %s", signups)
 
 
 async def _deletion_loop() -> None:
@@ -80,12 +83,20 @@ def _send_notifications() -> None:
 
 
 async def _notification_loop() -> None:
+    # Runs every minute, or at once when an email that can't wait (a verification code) is queued.
+    queued = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    notification_service.on_queued = lambda: loop.call_soon_threadsafe(queued.set)  # called from request threads
     while True:
+        queued.clear()
         try:
             await run_in_threadpool(_send_notifications)
         except Exception:
             log.exception("Sending reminders and emails failed; trying again next round")
-        await asyncio.sleep(NOTIFICATION_CHECK_SECONDS)
+        try:
+            await asyncio.wait_for(queued.wait(), NOTIFICATION_CHECK_SECONDS)
+        except TimeoutError:
+            pass
 
 
 NOVELTY_CHECK_SECONDS = 60

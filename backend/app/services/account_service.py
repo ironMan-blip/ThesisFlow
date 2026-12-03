@@ -9,22 +9,26 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.user import DELETION_DELAY, REVIEW_WINDOW, Role, User
+from app.models.user import DELETION_DELAY, REVIEW_WINDOW, VERIFY_WINDOW, Role, User
 from app.services import (
     expense_service, group_service, notification_service, novelty_service, progress_service, proposal_service, thesis_service,
 )
 
 REJECTED_SIGNUP = "Your ThesisFlow sign-up was not approved"
+EXPIRED_SIGNUP = "Your ThesisFlow sign-up expired without a decision"
 
 log = logging.getLogger(__name__)
 
 
 def _registrations() -> Select:
-    # A request older than the review window has expired (login says so, register replaces it): not approvable.
-    return select(User).where(User.approved.is_(False), User.created_at > datetime.now(timezone.utc) - REVIEW_WINDOW)
+    # Verified sign-ups only: an unverified email may not be the applicant's. One verified longer ago than the review
+    # window has expired (login says so, register replaces it, purge_lapsed_signups removes it): not approvable.
+    return select(User).where(
+        User.approved.is_(False), User.email_verified_at > datetime.now(timezone.utc) - REVIEW_WINDOW
+    )
 
 
 def _deletions() -> Select:
@@ -64,6 +68,27 @@ def reject_registration(db: Session, user_id: int) -> None:
     notification_service.email_without_account(db, user.email, user.full_name, REJECTED_SIGNUP)
     db.delete(user)
     db.commit()
+
+
+def purge_lapsed_signups(db: Session, now: datetime | None = None) -> int:
+    """Remove sign-ups that lapsed: never verified within VERIFY_WINDOW, or not decided within REVIEW_WINDOW of
+    verifying, so no name, address or password hash is kept of someone who has no account. A verified one is told by
+    email. Run by the background job in app.main. Returns how many went."""
+    now = now or datetime.now(timezone.utc)
+    lapsed = select(User).where(User.approved.is_(False), or_(
+        User.email_verified_at.is_(None) & (User.created_at <= now - VERIFY_WINDOW),
+        User.email_verified_at <= now - REVIEW_WINDOW,
+    ))
+    # skip_locked: one register() is replacing, or the coordinator deciding, is left for the next run.
+    users = db.scalars(lapsed.with_for_update(skip_locked=True)).all()
+    for user in users:
+        if user.email_verified_at is not None:  # an unverified address may not be theirs: no email
+            notification_service.email_without_account(
+                db, user.email, user.full_name, EXPIRED_SIGNUP, "The coordinator didn't decide in time. You can register again."
+            )
+        db.delete(user)
+    db.commit()
+    return len(users)
 
 
 def _deletion_alert(db: Session, user: User, title: str) -> None:

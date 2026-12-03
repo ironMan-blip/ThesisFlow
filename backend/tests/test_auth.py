@@ -14,6 +14,7 @@ from app.models.user import Role, User
 from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_account, hash_password
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
+from tests.conftest import CODE
 from tests.helpers import REASON, auth, run_deletions_due, student as make_student, supervised_student, upload
 
 
@@ -33,6 +34,10 @@ def register(client, email=None, password="Password123", id_number="12345678", r
 
 def login(client, id_number="12345678", password="Password123"):
     return client.post("/api/auth/login", data={"username": id_number, "password": password})
+
+
+def verify(client, id_number="12345678", password="Password123", code=CODE):
+    return client.post("/api/auth/verify-email", json={"id_number": id_number, "password": password, "code": code})
 
 
 def test_register_login_me(client, db):
@@ -119,10 +124,10 @@ def test_faculty_initials(client, db):
 def test_signup_options_match_rules(client):
     opts = client.get("/api/auth/signup-options").json()
     assert opts["roles"] == [
-        {"role": "student", "email_domain": "g.bracu.ac.bd", "needs_initials": False},
-        {"role": "faculty", "email_domain": "bracu.ac.bd", "needs_initials": True},
+        {"role": "student", "email_domain": "g.bracu.ac.bd", "test_email_domain": None, "needs_initials": False},
+        {"role": "faculty", "email_domain": "bracu.ac.bd", "test_email_domain": None, "needs_initials": True},
     ]
-    assert opts["min_password"] == 8 and opts["review_hours"] == 48
+    assert opts["min_password"] == 8 and opts["review_hours"] == 48 and opts["verify_minutes"] == 30
 
 
 def test_expired_request_frees_initials(client, db):
@@ -152,6 +157,9 @@ def test_signups_wait_for_approval(client, db):
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     student = auth(client, db, "s@b.com")
     assert client.get("/api/auth/registration-requests", headers=student).status_code == 403
+    # Only verified emails reach the coordinator.
+    assert client.get("/api/auth/registration-requests", headers=coord).json() == []
+    assert verify(client).status_code == 200 and verify(client, id_number="33333333").status_code == 200
     pending = client.get("/api/auth/registration-requests", headers=coord).json()
     assert [(p["email"], p["role"]) for p in pending] == [("f@bracu.ac.bd", "faculty"), ("s@g.bracu.ac.bd", "student")]
 
@@ -169,6 +177,8 @@ def test_reject_frees_email(client, db):
     body = {"email": "f@bracu.ac.bd", "id_number": "22222222", "full_name": "F", "password": "Password123", "role": "faculty", "initials": "FB"}
     uid = client.post("/api/auth/register", json=body).json()["id"]
     coord = auth(client, db, "coord@b.com", Role.coordinator)
+    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 404  # unverified
+    assert verify(client, id_number="22222222").status_code == 200
     assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
     assert client.post("/api/auth/register", json=body).status_code == 201
 
@@ -212,13 +222,14 @@ def test_ensure_admin_changing_id_and_email_keeps_one_admin(client, db, monkeypa
 def test_cannot_reregister_within_48_hours(client, db):
     body = {"email": "s@g.bracu.ac.bd", "id_number": "22222222", "full_name": "S", "password": "Password123", "role": "student"}
     old_id = client.post("/api/auth/register", json=body).json()["id"]
+    assert verify(client, id_number="22222222").status_code == 200
     r = client.post("/api/auth/register", json=body)
     assert r.status_code == 409
     assert r.json()["detail"] == REGISTER_TAKEN
 
     # 48 hours pass without a decision: a new submission replaces the old one.
     user = db.get(User, old_id)
-    user.created_at -= timedelta(hours=48, minutes=1)
+    user.email_verified_at -= timedelta(hours=48, minutes=1)
     db.commit()
     r = client.post("/api/auth/register", json=body)
     assert r.status_code == 201
@@ -351,6 +362,8 @@ def test_pending_counts_and_name_fields(client, db):
     student = auth(client, db, "s@b.com")
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     assert register(client).status_code == 201
+    assert client.get("/api/auth/me/counts", headers=coord).json()["registration_requests"] == 0  # not verified yet
+    assert verify(client).status_code == 200
     assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
 
     assert client.get("/api/auth/me/counts", headers=student).json() == {}
@@ -587,8 +600,13 @@ def test_login_tells_an_applicant_their_request_status(client, db):
     body = {"email": "s@g.bracu.ac.bd", "id_number": "22222222", "full_name": "S", "password": "Password123", "role": "student"}
     uid = client.post("/api/auth/register", json=body).json()["id"]
     res = client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"})
+    assert res.status_code == 403 and res.json()["detail"] == {
+        "reason": "verify_email", "message": "Verify your email first: enter the code we sent to s@g.bracu.ac.bd.",
+    }
+    verify(client, id_number="22222222")
+    res = client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"})
     assert res.status_code == 403 and "waiting for coordinator approval" in res.json()["detail"]
-    db.get(User, uid).created_at -= timedelta(hours=48, minutes=1)
+    db.get(User, uid).email_verified_at -= timedelta(hours=48, minutes=1)
     db.flush()
     res = client.post("/api/auth/login", data={"username": "22222222", "password": "Password123"})
     assert (res.status_code, res.json()["detail"]) == (403, "Your registration request expired without a decision. Register again")
@@ -598,7 +616,8 @@ def test_login_tells_an_applicant_their_request_status(client, db):
 
 def test_an_expired_registration_request_cannot_be_approved(client, db):
     uid = register(client).json()["id"]
-    db.get(User, uid).created_at -= timedelta(hours=48, minutes=1)
+    verify(client)
+    db.get(User, uid).email_verified_at -= timedelta(hours=48, minutes=1)
     db.commit()
     coord = auth(client, db, "coord@b.com", Role.coordinator)
     assert client.get("/api/auth/registration-requests", headers=coord).json() == []
@@ -639,6 +658,7 @@ def test_register_cant_replace_a_request_the_coordinator_is_approving(tables, mo
             email="race@g.bracu.ac.bd", id_number="31313131", full_name="R", password_hash="x", role=Role.student,
             approved=False, created_at=datetime.now(timezone.utc) - REVIEW_WINDOW - timedelta(minutes=1),
         )
+        old.email_verified_at = old.created_at
         setup.add(old)
         setup.commit()
         uid = old.id
