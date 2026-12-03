@@ -176,6 +176,37 @@ class ResendCodeIn(BaseModel):
     password: str = Field(max_length=1024)
 
 
+class PasswordChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return check_strength(v)
+
+
+class PasswordResetRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+
+
+class PasswordResetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_number: str = Field(max_length=32)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return check_strength(v)
+
+
 class DeletionRequestOut(UserOut):
     deletion_requested_at: datetime
 

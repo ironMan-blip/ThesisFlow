@@ -6,7 +6,7 @@ import { useAction } from "../useAction";
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState("login"); // or "register", or "verify" (the sign-up's emailed code)
+  const [mode, setMode] = useState("login"); // or "register", "verify" (the sign-up's emailed code), or "reset" (forgot password)
   const [email, setEmail] = useState("");
   const [idNumber, setIdNumber] = useState("");
   const [password, setPassword] = useState("");
@@ -20,24 +20,26 @@ export default function LoginPage() {
 
   const registering = mode === "register";
   const verifying = mode === "verify";
+  const resetting = mode === "reset";
+  const newPassword = registering || resetting; // shows the password rules from signup-options
   const roleRule = options?.roles.find((r) => r.role === role);
 
   useEffect(() => {
-    if (!registering || options) return;
+    if (!newPassword || options) return;
     api("/auth/signup-options")
       .then((o) => {
         setOptions(o);
         setRole(o.roles[0].role);
       })
       .catch((err) => setError(err.message));
-  }, [registering, options, setError]);
+  }, [newPassword, options, setError]);
 
   useEffect(() => {
-    document.title = `${registering ? "Register" : verifying ? "Verify your email" : "Log in"} · ThesisFlow`;
-  }, [registering, verifying]);
+    document.title = `${registering ? "Register" : verifying ? "Verify your email" : resetting ? "Reset password" : "Log in"} · ThesisFlow`;
+  }, [registering, verifying, resetting]);
 
-  const switchMode = () => {
-    setMode(mode === "login" ? "register" : "login");
+  const switchMode = (next = mode === "login" ? "register" : "login") => {
+    setMode(next);
     setError(null);
     setNotice(null);
   };
@@ -50,6 +52,13 @@ export default function LoginPage() {
         await api("/auth/register", { method: "POST", body: { email, id_number: idNumber, password, full_name: fullName, role, initials } });
         setMode("verify");
         return `We emailed a 6-digit code to ${email}. Enter it within ${options.verify_minutes} minutes to activate your account.`;
+      }
+      if (resetting) {
+        await api("/auth/password-reset/confirm", { method: "POST", body: { id_number: idNumber, code, new_password: password } });
+        setCode("");
+        setPassword("");
+        setMode("login");
+        return "Password changed. Log in with your new password.";
       }
       if (verifying) {
         await api("/auth/verify-email", { method: "POST", body: { id_number: idNumber, password, code } });
@@ -69,6 +78,11 @@ export default function LoginPage() {
   const resend = () => run("resend", async () => {
     await api("/auth/verify-email/resend", { method: "POST", body: { id_number: idNumber, password } });
     return "We emailed you a new code. Only the newest code works.";
+  });
+
+  const sendResetCode = () => run("resend", async () => {
+    await api("/auth/password-reset", { method: "POST", body: { id_number: idNumber } });
+    return "If this ID number has an account, we emailed a 6-digit code to its address. Only the newest code works.";
   });
 
   const loading = busy === "submit";
@@ -101,10 +115,11 @@ export default function LoginPage() {
         <div className="mb-8 flex justify-center lg:hidden"><Logo /></div>
         <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-7 lg:p-0 lg:shadow-none lg:ring-0">
           <div>
-            <h1 className="text-xl font-semibold lg:text-2xl">{registering ? "Create an account" : verifying ? "Verify your email" : "Welcome back"}</h1>
+            <h1 className="text-xl font-semibold lg:text-2xl">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
             <p className="mt-1 text-sm text-zinc-600">
               {registering ? "Register with your 8-digit university ID."
                 : verifying ? "Enter the code from your email, with the ID number and password you registered with."
+                : resetting ? "Enter your ID number and we email a code to your account's address. Then choose a new password."
                 : "Log in with your 8-digit university ID."}
             </p>
           </div>
@@ -146,7 +161,7 @@ export default function LoginPage() {
               </label>
             </>
           )}
-          {verifying && (
+          {(verifying || resetting) && (
             <label className="fieldset">
               Verification code
               <input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} title="The 6 digits from the email"
@@ -159,24 +174,34 @@ export default function LoginPage() {
             <input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8} title="Exactly 8 digits" autoComplete="username"
               placeholder="12345678" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className="input w-full" />
           </label>
+          {resetting && (
+            <button type="button" onClick={sendResetCode} disabled={busy === "resend" || !/^[0-9]{8}$/.test(idNumber)} className="btn w-full">
+              {busy === "resend" ? "Sending…" : "Email me a code"}
+            </button>
+          )}
           <div>
             <div className="flex items-center justify-between">
-              <label htmlFor="password" className="text-xs">Password</label>
+              <label htmlFor="password" className="text-xs">{resetting ? "New password" : "Password"}</label>
               <button type="button" onClick={() => setShowPassword((s) => !s)} aria-controls="password"
                 className="text-xs font-medium text-teal-700 hover:underline">
                 {showPassword ? "Hide" : "Show"}
               </button>
             </div>
             <input id="password" type={showPassword ? "text" : "password"} required
-              minLength={registering ? options?.min_password : undefined} maxLength={registering ? options?.max_password : undefined}
-              autoComplete={registering ? "new-password" : "current-password"} value={password}
-              onChange={(e) => setPassword(e.target.value)} aria-describedby={registering ? "password-hint" : undefined} className="input mt-1.5 w-full" />
-            {registering && <p id="password-hint" className="mt-1 text-xs text-zinc-500">{options?.password_hint}</p>}
+              minLength={newPassword ? options?.min_password : undefined} maxLength={newPassword ? options?.max_password : undefined}
+              autoComplete={newPassword ? "new-password" : "current-password"} value={password}
+              onChange={(e) => setPassword(e.target.value)} aria-describedby={newPassword ? "password-hint" : undefined} className="input mt-1.5 w-full" />
+            {newPassword && <p id="password-hint" className="mt-1 text-xs text-zinc-500">{options?.password_hint}</p>}
           </div>
           <Alerts error={error} notice={notice} />
           <button disabled={loading || (registering && !roleRule)} className="btn btn-primary w-full py-2.5">
-            {loading ? "Please wait…" : registering ? "Register" : verifying ? "Verify email" : "Log in"}
+            {loading ? "Please wait…" : registering ? "Register" : verifying ? "Verify email" : resetting ? "Set new password" : "Log in"}
           </button>
+          {mode === "login" && (
+            <button type="button" onClick={() => switchMode("reset")} className="block w-full text-center text-sm font-medium text-teal-700 hover:underline">
+              Forgot password?
+            </button>
+          )}
           {verifying && (
             <button type="button" onClick={resend} disabled={busy === "resend" || !idNumber || !password} className="btn btn-ghost w-full">
               {busy === "resend" ? "Sending…" : "Send a new code"}
@@ -184,7 +209,7 @@ export default function LoginPage() {
           )}
           <p className="text-center text-sm text-zinc-600">
             {mode === "login" ? "New here?" : "Already have an account?"}{" "}
-            <button type="button" onClick={switchMode} className="font-medium text-teal-700 hover:underline">
+            <button type="button" onClick={() => switchMode()} className="font-medium text-teal-700 hover:underline">
               {mode === "login" ? "Register" : "Log in"}
             </button>
           </p>

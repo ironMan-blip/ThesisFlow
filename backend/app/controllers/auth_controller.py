@@ -5,7 +5,10 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, same_origin
 from app.models.user import User
-from app.schemas.user import ResendCodeIn, SignupOptionsOut, Token, UserCreate, UserOut, VerifyEmailIn
+from app.schemas.user import (
+    PasswordChangeIn, PasswordResetIn, PasswordResetRequestIn, ResendCodeIn, SignupOptionsOut, Token, UserCreate, UserOut,
+    VerifyEmailIn,
+)
 from app.config import settings
 from app.security import DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
 from app.services import auth_service
@@ -54,11 +57,34 @@ def login(
         DEVICE_COOKIE, create_device_token(form.username), max_age=int(DEVICE_TTL.total_seconds()),
         path="/api/auth/login", httponly=True, samesite="strict",
     )
+    return _session(response, token)
+
+
+def _session(response: Response, token: str) -> Token:
     # The browser's session (security.SESSION_COOKIE); the body's token is for Swagger and API clients.
     response.set_cookie(
         SESSION_COOKIE, token, max_age=settings.jwt_expire_minutes * 60, path="/api", httponly=True, samesite="strict"
     )
     return Token(access_token=token)
+
+
+@router.put("/password", response_model=Token)
+def change_password(
+    request: Request, response: Response, data: PasswordChangeIn, user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Every other session ends; this browser gets a fresh one so it stays logged in.
+    return _session(response, auth_service.change_password(db, user, data.current_password, data.new_password, _ip(request)))
+
+
+@router.post("/password-reset", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+def request_password_reset(data: PasswordResetRequestIn, db: Session = Depends(get_db)):
+    auth_service.request_password_reset(db, data.id_number)
+
+
+@router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+def reset_password(data: PasswordResetIn, db: Session = Depends(get_db)):
+    auth_service.reset_password(db, data.id_number, data.code, data.new_password)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

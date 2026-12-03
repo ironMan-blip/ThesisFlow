@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit
 from app.config import settings
-from app.models.user import MAX_WRONG_CODES, RESEND_AFTER, VERIFY_MINUTES, Role, User
+from app.models.user import (
+    MAX_WRONG_CODES, RESEND_AFTER, RESET_MINUTES, RESET_WINDOW, VERIFY_MINUTES, Role, User,
+)
 from app.schemas.user import MAX_PASSWORD, UserCreate
 from app.security import create_access_token, hash_password, verify_password
 from app.services import notification_service
@@ -247,6 +249,72 @@ def resend_code(db: Session, id_number: str, password: str, ip: str) -> None:
             headers={"Retry-After": str(seconds)},
         )
     _send_code(db, user, now)
+
+
+def change_password(db: Session, user: User, current: str, new: str, ip: str) -> str:
+    """Set a new password; every older session ends (the token stamp holds the hash). Returns this browser's new token."""
+    if user.role == Role.coordinator:
+        # ensure_admin resets it to ADMIN_PASSWORD on every start, so a change here would silently undo itself.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "The coordinator's password is ADMIN_PASSWORD in .env")
+    try:
+        _authenticate(db, user.id_number, current, ip)  # under the login limits, so a stolen session can't guess it
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong current password") from None
+        raise
+    user.password_hash = hash_password(new)
+    user.reset_code_hash = None
+    db.commit()
+    return create_access_token(user.id, user.password_hash, user.session_epoch)
+
+
+RESET_SUBJECT = "Your ThesisFlow password reset code"
+RESET_REFUSED = "Wrong or expired code. Ask for a new one"
+
+
+def request_password_reset(db: Session, id_number: str) -> None:
+    """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist."""
+    user = db.scalar(
+        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
+    )
+    if user is None or not user.approved or user.role == Role.coordinator:
+        return
+    now = datetime.now(timezone.utc)
+    if user.reset_sent_at:
+        if now < user.reset_sent_at + RESEND_AFTER:
+            return
+        if now >= user.reset_sent_at + RESET_WINDOW:
+            user.reset_attempts = 0
+        elif user.reset_attempts >= MAX_WRONG_CODES:
+            return  # out of guesses: no new code (which would move the window) until this one lapses
+    code = new_code()
+    user.reset_code_hash, user.reset_sent_at = _code_hash(user, f"reset:{code}"), now
+    notification_service.email_without_account(
+        db, user.email, user.full_name, f"{RESET_SUBJECT}: {code}",
+        f"Your ThesisFlow password reset code is {code}. It works for {RESET_MINUTES} minutes.\n\n"
+        "If you didn't ask to reset your password, ignore this email: your password stays the same.",
+    )
+    db.commit()
+
+
+def reset_password(db: Session, id_number: str, code: str, new: str) -> None:
+    """The emailed code sets a new password and ends every session. One message for every failure."""
+    user = db.scalar(
+        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
+    )
+    now = datetime.now(timezone.utc)
+    if (
+        user is None or user.reset_code_hash is None or user.reset_attempts >= MAX_WRONG_CODES
+        or now >= user.reset_sent_at + RESET_WINDOW
+    ):
+        db.rollback()  # releases the row lock
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    if not hmac.compare_digest(user.reset_code_hash, _code_hash(user, f"reset:{code}")):
+        user.reset_attempts += 1
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    user.password_hash, user.reset_code_hash = hash_password(new), None
+    db.commit()
 
 
 def logout_everywhere(db: Session, user: User) -> None:

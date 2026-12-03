@@ -33,6 +33,10 @@ VERIFY_MINUTES = VERIFY_WINDOW // timedelta(minutes=1)
 MAX_WRONG_CODES = 10
 # A new code can be asked for this long after the last one.
 RESEND_AFTER = timedelta(seconds=60)
+# A forgot-password code works this long after it is sent. Wrong codes (MAX_WRONG_CODES) only reset once the latest
+# code has lapsed, so asking for new codes can't buy more guesses.
+RESET_WINDOW = timedelta(minutes=30)
+RESET_MINUTES = RESET_WINDOW // timedelta(minutes=1)
 # A delete the account owner asks for (or a proposal version) waits this long once approved; only the coordinator can cancel it.
 # The coordinator's own account deletes run at once.
 DELETION_DELAY = timedelta(days=7)
@@ -62,6 +66,10 @@ class User(Base):
     verification_code_hash: Mapped[str | None] = mapped_column(String(64))  # the latest code only; see auth_service
     verification_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verification_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # wrong codes, in all
+    # Forgot password: the latest emailed reset code (keyed hash), when it was sent, and wrong codes since the window began.
+    reset_code_hash: Mapped[str | None] = mapped_column(String(64))
+    reset_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reset_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Set when the account owner asks for its deletion.
     deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when the coordinator approves: only then does the DELETION_DELAY clock start.

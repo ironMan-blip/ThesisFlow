@@ -21,6 +21,22 @@ const OPTIONS = { verify_minutes: 30, min_password: 8, max_password: 128, passwo
   roles: [{ role: "student", email_domain: "g.bracu.ac.bd", needs_initials: false }, { role: "faculty", email_domain: "bracu.ac.bd", needs_initials: true }] };
 
 describe("LoginPage (auth)", () => {
+  it("resets a forgotten password with the emailed code, then asks to log in", async () => {
+    api.mockResolvedValueOnce(OPTIONS).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    fill("ID number", "10000001");
+    fireEvent.click(screen.getByRole("button", { name: "Email me a code" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/auth/password-reset", { method: "POST", body: { id_number: "10000001" } }));
+    fill("Verification code", "123456");
+    fill("New password", "Secret-Pass2");
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(await screen.findByText("Password changed. Log in with your new password.")).toBeTruthy();
+    expect(api).toHaveBeenCalledWith("/auth/password-reset/confirm",
+      { method: "POST", body: { id_number: "10000001", code: "123456", new_password: "Secret-Pass2" } });
+    expect(screen.getByRole("button", { name: "Log in" })).toBeTruthy();
+  });
+
   it("logs in with ID number and password, then opens the dashboard", async () => {
     login.mockResolvedValue();
     show();

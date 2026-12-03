@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
-import { Avatar, PageHeader, ReasonDialog } from "../components/ui";
+import { Alerts, Avatar, PageHeader, ReasonDialog } from "../components/ui";
 import { when } from "../format";
 import { useAction } from "../useAction";
 
@@ -10,6 +10,24 @@ export default function AccountPage() {
   const [me, setMe] = useState(user); // refreshed after asking, so the scheduled date shows at once
   const [asking, setAsking] = useState(false);
   const { busy, error, setError, run } = useAction();
+  const pw = useAction(); // own messages, so they show beside the password form, not in the delete dialog
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [rules, setRules] = useState(null); // password rules from the API, as sign-up shows them
+
+  useEffect(() => {
+    api("/auth/signup-options").then(setRules).catch(() => {});
+  }, []);
+
+  const changePassword = (e) => {
+    e.preventDefault();
+    pw.run("password", async () => {
+      await api("/auth/password", { method: "PUT", body: { current_password: current, new_password: next } });
+      setCurrent("");
+      setNext("");
+      return "Password changed. You're logged out everywhere else.";
+    });
+  };
 
   const requestDeletion = (reason) =>
     run("delete", async () => {
@@ -38,6 +56,29 @@ export default function AccountPage() {
             <div key={k}><dt className="text-zinc-500">{k}</dt><dd className="mt-0.5 break-words font-medium tabular-nums">{v}</dd></div>
           ))}
         </dl>
+      </section>
+
+      <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-2xl p-6" aria-labelledby="password-heading">
+        <h2 id="password-heading" className="font-semibold">Change password</h2>
+        <form onSubmit={changePassword} className="mt-3 grid gap-4 sm:grid-cols-2">
+          <label className="fieldset">
+            Current password
+            <input type="password" required autoComplete="current-password" value={current}
+              onChange={(e) => setCurrent(e.target.value)} className="input w-full" />
+          </label>
+          <label className="fieldset">
+            New password
+            <input type="password" required autoComplete="new-password" minLength={rules?.min_password} maxLength={rules?.max_password}
+              value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="new-password-hint" className="input w-full" />
+            <span id="new-password-hint" className="text-xs text-zinc-500">{rules?.password_hint}</span>
+          </label>
+          <div className="space-y-3 sm:col-span-2">
+            <Alerts error={pw.error} notice={pw.notice} />
+            <button disabled={pw.busy === "password"} className="btn btn-primary">
+              {pw.busy === "password" ? "Saving…" : "Change password"}
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="card bg-base-100 shadow-xs ring-1 ring-red-200 max-w-2xl space-y-3 p-6" aria-labelledby="delete-heading">
