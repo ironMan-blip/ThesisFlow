@@ -171,12 +171,16 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
 
     uid = client.post("/api/auth/register", json=body).json()["id"]
     assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
+    notification_service.send_emails(db)
     assert [(m["to"][0]["email"], m["subject"]) for m in sent] == [("a@g.bracu.ac.bd", "Your ThesisFlow sign-up was not approved")]
+    assert db.scalars(select(EmailOutbox)).all() == []  # sent, so no address of a non-user is kept
 
     uid = client.post("/api/auth/register", json=body).json()["id"]
     client.post(f"/api/auth/registration-requests/{uid}/approve", headers=coord)
     notification_service.send_emails(db)
     assert sent[-1]["subject"] == "Your ThesisFlow account is approved"
+    # Both forms link to the alert's own page in the app.
+    assert sent[-1]["textContent"].endswith(f"{settings.app_url}/") and f'href="{settings.app_url}/"' in sent[-1]["htmlContent"]
 
     h = auth(client, db, "s@x.com")
     sid = me(client, h)["id"]

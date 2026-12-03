@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     brevo_api_key: str | None = None
     # Must be a sender verified in Brevo; defaults to the coordinator's address.
     email_sender: str | None = None
+    # Where users open the app; emails link here. Not a secret.
+    app_url: str = "http://localhost:5174"
     jwt_expire_minutes: int = 60 * 24
     upload_dir: str = "uploads"
     max_upload_mb: int = 20

@@ -8,7 +8,7 @@ The coordinator's own deletes count as approved at once.
 import logging
 from datetime import datetime, timezone
 
-from fastapi import BackgroundTasks, HTTPException, status
+from fastapi import HTTPException, status
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
@@ -57,14 +57,13 @@ def approve_registration(db: Session, user_id: int) -> User:
     return user
 
 
-def reject_registration(db: Session, user_id: int, tasks: BackgroundTasks) -> None:
+def reject_registration(db: Session, user_id: int) -> None:
     # Deleting frees the email so the person can register again. Not an account yet, so no waiting period.
     user = _pending(db, user_id)
-    email, name = user.email, user.full_name
+    # No account left to hold an alert, so the email goes in the outbox on its own.
+    notification_service.email_without_account(db, user.email, user.full_name, REJECTED_SIGNUP)
     db.delete(user)
     db.commit()
-    # No row left to queue an alert on, so a direct email once the response is sent.
-    tasks.add_task(notification_service.email_now, email, name, REJECTED_SIGNUP)
 
 
 def _deletion_alert(db: Session, user: User, title: str) -> None:

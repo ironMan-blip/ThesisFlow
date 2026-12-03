@@ -5,6 +5,7 @@ The background loop in main.py sends reminders and waiting emails every minute.
 """
 import logging
 from datetime import datetime, timedelta, timezone
+from html import escape
 
 import httpx
 from sqlalchemy import func, select, update
@@ -103,36 +104,34 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
     db.commit()
 
 
-def _text(subject: str) -> str:
-    return f"{subject}.\n\nOpen ThesisFlow to see the details."
-
-
-def _deliver(email: str, name: str, subject: str, text: str) -> None:
+def _deliver(email: str, name: str | None, subject: str, link: str | None = None) -> None:
+    """Send one email. Only the subject (the app's own alert title) and the app's own link go in: never user text."""
     if not settings.brevo_api_key:
         # Backup when Brevo isn't set up: the bell still has it.
         log.info("Email not sent (no BREVO_API_KEY): %s", subject)
         return
+    url = settings.app_url.rstrip("/") + (link or "/")
     res = httpx.post(
         BREVO_URL,
         headers={"api-key": settings.brevo_api_key},
         json={
             "sender": {"name": "ThesisFlow", "email": settings.email_sender or settings.admin_email},
-            "to": [{"email": email, "name": name}],
+            "to": [{"email": email, "name": name or email}],
             "subject": subject,
-            "textContent": text,
+            "textContent": f"{subject}.\n\nOpen ThesisFlow to see the details: {url}",
+            "htmlContent": (
+                f"<p>{escape(subject)}.</p>"
+                f'<p><a href="{escape(url)}">Open ThesisFlow</a> to see the details.</p>'
+            ),
         },
         timeout=10,
     )
     res.raise_for_status()
 
 
-def email_now(email: str, name: str, subject: str) -> None:
-    """Email someone who has no account row to queue it on (a rejected sign-up). Run it after the response."""
-    # shortcut: one try, no outbox; if Brevo is down this email is lost. Add an outbox row without a notification if it matters.
-    try:
-        _deliver(email, name, subject, _text(subject))
-    except Exception as exc:  # noqa: BLE001 - nothing to retry with; log it
-        log.warning("Email %r failed: %s", subject, exc)
+def email_without_account(db: Session, email: str, name: str, subject: str) -> None:
+    """Queue an email for someone with no account to hold an alert (a rejected sign-up). The caller commits."""
+    db.add(EmailOutbox(to_email=email, to_name=name, subject=subject[:200]))
 
 
 def _brevo_down(exc: Exception) -> bool:
@@ -153,14 +152,18 @@ def send_emails(db: Session) -> None:
         if row is None:
             continue  # another run has it, or sent it
         n = row.notification
-        if not n.user.email_notifications:
+        if n is not None and not n.user.email_notifications:
             db.delete(row)  # turned emails off after it was queued
         else:
             try:
                 # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
                 # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
-                _deliver(n.user.email, n.user.full_name, n.title, _text(n.title))
-                row.sent_at = _now()
+                if n is None:
+                    _deliver(row.to_email, row.to_name, row.subject)
+                    db.delete(row)  # sent: keep no address of someone who has no account
+                else:
+                    _deliver(n.user.email, n.user.full_name, n.title, n.link)
+                    row.sent_at = _now()
             except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
                 if _brevo_down(exc):
                     # Not this email's fault: without this, a 5-minute outage would use up every waiting email's tries.
