@@ -8,12 +8,16 @@ The coordinator's own deletes count as approved at once.
 import logging
 from datetime import datetime, timezone
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.models.user import DELETION_DELAY, REVIEW_WINDOW, Role, User
-from app.services import expense_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
+from app.services import (
+    expense_service, group_service, notification_service, novelty_service, progress_service, proposal_service, thesis_service,
+)
+
+REJECTED_SIGNUP = "Your ThesisFlow sign-up was not approved"
 
 log = logging.getLogger(__name__)
 
@@ -44,15 +48,32 @@ def _pending(db: Session, user_id: int) -> User:
 def approve_registration(db: Session, user_id: int) -> User:
     user = _pending(db, user_id)
     user.approved = True
+    # Email is the only way to reach them: they can't log in to see the bell until now.
+    notification_service.notify(
+        db, [user], "Your ThesisFlow account is approved", "You can now log in with your ID number and password.", "/"
+    )
     db.commit()
     db.refresh(user)
     return user
 
 
-def reject_registration(db: Session, user_id: int) -> None:
+def reject_registration(db: Session, user_id: int, tasks: BackgroundTasks) -> None:
     # Deleting frees the email so the person can register again. Not an account yet, so no waiting period.
-    db.delete(_pending(db, user_id))
+    user = _pending(db, user_id)
+    email, name = user.email, user.full_name
+    db.delete(user)
     db.commit()
+    # No row left to queue an alert on, so a direct email once the response is sent.
+    tasks.add_task(notification_service.email_now, email, name, REJECTED_SIGNUP)
+
+
+def _deletion_alert(db: Session, user: User, title: str) -> None:
+    notification_service.notify(
+        db, [user], title,
+        f"Your account will be deleted on {notification_service.dhaka(user.deletion_executes_at)}. "
+        f"Reason: {user.deletion_reason}. Contact the coordinator before then if this is a mistake.",
+        "/account",
+    )
 
 
 def _schedule(db: Session, user: User, by: User, reason: str, approved: bool) -> User:
@@ -62,6 +83,8 @@ def _schedule(db: Session, user: User, by: User, reason: str, approved: bool) ->
     now = datetime.now(timezone.utc)
     user.deletion_requested_at, user.deletion_reason, user.deletion_requested_by_id = now, reason, by.id
     user.deletion_approved_at = now if approved else None
+    if by.id != user.id:
+        _deletion_alert(db, user, "The coordinator scheduled your account for deletion")
     db.commit()
     db.refresh(user)
     return user
@@ -90,6 +113,7 @@ def approve_deletion(db: Session, user_id: int) -> User:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No deletion request waiting for approval with that id")
     _check_deletable(db, user)
     user.deletion_approved_at = datetime.now(timezone.utc)
+    _deletion_alert(db, user, "Your account deletion was approved")
     db.commit()
     db.refresh(user)
     return user
@@ -168,7 +192,9 @@ def cancel_deletion(db: Session, user_id: int) -> User:
     user = _locked(db, user_id)
     if user is None or not user.deletion_pending:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No deletion request with that id")
+    title = "Your account deletion was cancelled" if user.deletion_approved_at else "Your account deletion request was rejected"
     _clear_deletion(user)
+    notification_service.notify(db, [user], title, "Your account stays.", "/account")
     db.commit()
     db.refresh(user)
     return user
@@ -191,6 +217,7 @@ def run_due_deletions(db: Session, now: datetime | None = None) -> int:
             # Things changed during the wait (e.g. the faculty member took on a thesis): keep the account.
             log.warning("Scheduled deletion of user %s cancelled: %s", user.id, exc.detail)
             _clear_deletion(user)
+            notification_service.notify(db, [user], "Your account deletion was cancelled", exc.detail, "/account")
         else:
             _delete(db, user)
             deleted += 1

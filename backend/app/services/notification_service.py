@@ -103,23 +103,36 @@ def send_reminders(db: Session, now: datetime | None = None) -> None:
     db.commit()
 
 
-def _deliver(user: User, subject: str, text: str) -> None:
+def _text(subject: str) -> str:
+    return f"{subject}.\n\nOpen ThesisFlow to see the details."
+
+
+def _deliver(email: str, name: str, subject: str, text: str) -> None:
     if not settings.brevo_api_key:
         # Backup when Brevo isn't set up: the bell still has it.
-        log.info("Email to user %s not sent (no BREVO_API_KEY): %s", user.id, subject)
+        log.info("Email not sent (no BREVO_API_KEY): %s", subject)
         return
     res = httpx.post(
         BREVO_URL,
         headers={"api-key": settings.brevo_api_key},
         json={
             "sender": {"name": "ThesisFlow", "email": settings.email_sender or settings.admin_email},
-            "to": [{"email": user.email, "name": user.full_name}],
+            "to": [{"email": email, "name": name}],
             "subject": subject,
             "textContent": text,
         },
         timeout=10,
     )
     res.raise_for_status()
+
+
+def email_now(email: str, name: str, subject: str) -> None:
+    """Email someone who has no account row to queue it on (a rejected sign-up). Run it after the response."""
+    # shortcut: one try, no outbox; if Brevo is down this email is lost. Add an outbox row without a notification if it matters.
+    try:
+        _deliver(email, name, subject, _text(subject))
+    except Exception as exc:  # noqa: BLE001 - nothing to retry with; log it
+        log.warning("Email %r failed: %s", subject, exc)
 
 
 def _brevo_down(exc: Exception) -> bool:
@@ -146,7 +159,7 @@ def send_emails(db: Session) -> None:
             try:
                 # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
                 # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
-                _deliver(n.user, n.title, f"{n.title}.\n\nOpen ThesisFlow to see the details.")
+                _deliver(n.user.email, n.user.full_name, n.title, _text(n.title))
                 row.sent_at = _now()
             except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
                 if _brevo_down(exc):

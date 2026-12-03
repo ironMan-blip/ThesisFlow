@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -32,8 +32,8 @@ def approve(user_id: int, db: Session = Depends(get_db)):
 @router.delete(
     "/registration-requests/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(coordinator)]
 )
-def reject(user_id: int, db: Session = Depends(get_db)):
-    account_service.reject_registration(db, user_id)
+def reject(user_id: int, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    account_service.reject_registration(db, user_id, tasks)
 
 
 @router.get("/deletion-requests", response_model=list[DeletionRequestOut], dependencies=[Depends(coordinator)])

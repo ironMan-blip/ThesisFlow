@@ -154,3 +154,43 @@ def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
     assert res.status_code == 201, res.json()
     assert _titles(client, h)[0] == "Meeting logged"
     assert _titles(client, sup) == ["Supervision request"]  # not told about their own log
+
+
+def test_account_events_reach_the_user(client, db, monkeypatch):
+    # Sign-up decisions and deletion steps (F1-F3) alert the account owner; a pending user can only be reached by email.
+    sent = []
+
+    class Ok:
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(settings, "brevo_api_key", "test-key")
+    monkeypatch.setattr(notification_service.httpx, "post", lambda url, **kw: sent.append(kw["json"]) or Ok())
+    coord = auth(client, db, "coord@b.com", Role.coordinator)
+    body = {"email": "a@g.bracu.ac.bd", "id_number": "22222222", "full_name": "A", "password": "Password123", "role": "student"}
+
+    uid = client.post("/api/auth/register", json=body).json()["id"]
+    assert client.delete(f"/api/auth/registration-requests/{uid}", headers=coord).status_code == 204
+    assert [(m["to"][0]["email"], m["subject"]) for m in sent] == [("a@g.bracu.ac.bd", "Your ThesisFlow sign-up was not approved")]
+
+    uid = client.post("/api/auth/register", json=body).json()["id"]
+    client.post(f"/api/auth/registration-requests/{uid}/approve", headers=coord)
+    notification_service.send_emails(db)
+    assert sent[-1]["subject"] == "Your ThesisFlow account is approved"
+
+    h = auth(client, db, "s@x.com")
+    sid = me(client, h)["id"]
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post(f"/api/auth/deletion-requests/{sid}/approve", headers=coord)
+    client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
+    client.post(f"/api/auth/accounts/{sid}/deletion", headers=coord, json=helpers.REASON)
+    assert _titles(client, h) == [
+        "The coordinator scheduled your account for deletion",
+        "Your account deletion was cancelled",
+        "Your account deletion was approved",
+        "Your account deletion request was rejected",
+    ]
+    # The user's own request alerts nobody but the coordinator's badge.
+    assert _inbox(client, coord)["items"] == []
