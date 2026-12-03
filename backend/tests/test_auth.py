@@ -559,6 +559,20 @@ def test_browser_session_is_an_httponly_cookie_and_writes_need_the_header(client
     assert client.post("/api/auth/logout").status_code == 401  # no session at all: 401, not the header's 403
 
 
+def test_another_site_cannot_sign_the_browser_in_or_up(client, db):
+    # Login CSRF: a form on another site (or another localhost port) posting the attacker's own credentials.
+    h = auth(client, db, "x@b.com")
+    me_id = client.get("/api/auth/me", headers=h).json()["id_number"]
+    client.cookies.clear()
+    for site in ("cross-site", "same-site"):
+        res = client.post("/api/auth/login", data={"username": me_id, "password": "Password123"}, headers={"Sec-Fetch-Site": site})
+        assert res.status_code == 403 and SESSION_COOKIE not in client.cookies
+        assert client.post("/api/auth/register", json={}, headers={"Sec-Fetch-Site": site}).status_code == 403
+    # The app's own page, a typed URL and API clients (no header) still sign in.
+    for headers in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, {}):
+        assert client.post("/api/auth/login", data={"username": me_id, "password": "Password123"}, headers=headers).status_code == 200
+
+
 def test_logged_out_token_cannot_start_a_big_upload(client, db):
     h = auth(client, db, "s@b.com")
     assert client.post("/api/auth/logout", headers=h).status_code == 204

@@ -145,7 +145,9 @@ def send_emails(db: Session) -> None:
             db.delete(row)  # turned emails off after it was queued
         else:
             try:
-                _deliver(n.user, n.title, f"{n.body}\n\nOpen ThesisFlow to see it.")
+                # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
+                # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
+                _deliver(n.user, n.title, f"{n.title}.\n\nOpen ThesisFlow to see the details.")
                 row.sent_at = _now()
             except Exception as exc:  # noqa: BLE001 - any failure: keep it for the next round
                 if _brevo_down(exc):

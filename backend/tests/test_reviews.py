@@ -92,7 +92,7 @@ def test_student_who_left_the_group_cannot_reply(client, db):
     # They sent the supervisor request (thesis.student_id), so they can still read it after leaving.
     db.get(User, me(client, h)["id"]).thesis_id = None
     db.flush()
-    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "still here"}).status_code == 403
+    assert client.post(f"/api/proposals/threads/{tid}/comments", headers=h, json={"body": "still here"}).status_code == 404
 
 
 def _thesis(client, db, h):

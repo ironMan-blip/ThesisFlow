@@ -100,7 +100,7 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     assert client.put("/api/notifications/settings", headers=sup, json={"email_notifications": False}).json()["email_notifications"] is False
     upload(client, h)  # the supervisor's alert gets no email
     v = client.get("/api/proposals/mine", headers=h).json()["versions"][0]
-    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Hi"})
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Read http://evil.example"})
     sup_id, student_id = me(client, sup)["id"], me(client, h)["id"]
     rows = db.scalars(select(EmailOutbox)).all()
     owners = {o.notification.user_id for o in rows}
@@ -136,6 +136,8 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     notification_service.send_emails(db)  # nothing left: each email goes once
     assert len(sent) == len(rows) and all(r.sent_at for r in rows)
     assert ("s@x.com", "New comment on General (v1)") in [(m["to"][0]["email"], m["subject"]) for m in sent]
+    # Emails go out from ThesisFlow's sender, so they carry no text a user wrote (a link in a comment stays in the app).
+    assert not any("evil.example" in m["textContent"] or "My thesis" in m["textContent"] for m in sent)
 
 
 def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
