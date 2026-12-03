@@ -426,10 +426,6 @@ def pending_restarts(db: Session) -> list[User]:
     return list(db.scalars(_restarts().order_by(User.restart_requested_at)))
 
 
-def count_restarts(db: Session) -> int:
-    return db.scalar(_restarts().with_only_columns(func.count()))
-
-
 def _restart_pending(db: Session, user_id: int) -> User:
     user = db.scalar(select(User).where(User.id == user_id).with_for_update())
     if user is None or not user.restart_pending:

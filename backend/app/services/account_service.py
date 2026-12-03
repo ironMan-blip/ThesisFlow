@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models.user import DELETION_DELAY, VERIFY_WINDOW, Role, User
@@ -108,7 +108,7 @@ def _check_deletable(db: Session, user: User) -> None:
 
 
 def pending_counts(db: Session, user: User) -> dict[str, int]:
-    # Badge counts keyed by tool: the coordinator decides account requests, faculty answer supervision and title requests.
+    # Badge counts keyed by tool: faculty answer supervision and title requests, students answer invitations.
     if user.role == Role.faculty:
         counts = {"theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user)}
         if waiting := expense_service.count_pending(db, user):  # expenses waiting for the supervisor's decision
@@ -123,12 +123,7 @@ def pending_counts(db: Session, user: User) -> dict[str, int]:
         if unread := novelty_service.count_unread(db, user):  # new papers close to the group's topic
             counts["novelty"] = unread
         return counts
-    # Polled every 10s by the UI, so count in SQL instead of loading the rows.
-    count = lambda q: db.scalar(q.with_only_columns(func.count()))
-    return {
-        "deletion_requests": count(_deletions().where(User.deletion_approved_at.is_(None))),  # awaiting a decision
-        "restart_requests": progress_service.count_restarts(db),
-    }
+    return {}  # the coordinator's requests reach the notification bell instead (notification_service)
 
 
 def list_accounts(db: Session, role: Role | None = None, id_prefix: str = "") -> list[User]:

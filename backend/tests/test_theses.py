@@ -214,7 +214,6 @@ def test_missed_deadline_freezes_until_restart_at_p1(client, db):
     assert mine(client, s)["frozen_reason"] == "You asked to restart at P1"
     assert upload(client, s).status_code == 409
     close(db, Phase.P1)
-    assert client.get("/api/auth/me/counts", headers=coord).json()["restart_requests"] == 1
     alert = client.get("/api/notifications", headers=coord).json()["items"][0]
     assert (alert["title"], alert["link"]) == ("Restart request", "/restart-requests")
     uid = client.get("/api/auth/restart-requests", headers=coord).json()[0]["id"]
