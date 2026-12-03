@@ -185,8 +185,10 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     notification_service.send_emails(db)  # nothing left: each email goes once
     assert len(sent) == len(rows) and all(r.sent_at for r in rows)
     assert ("s@x.com", "New comment on General (v1)") in [(to(m), m["Subject"]) for m in sent]
-    # Emails go out from ThesisFlow's sender, so they carry no text a user wrote (a link in a comment stays in the app).
-    assert not any("evil.example" in m.as_string() or "My thesis" in m.as_string() for m in sent)
+    # Emails carry the alert's details, but from ThesisFlow's sender a link a user wrote is removed.
+    texts = [m.get_body(("plain",)).get_content() for m in sent]
+    assert any("Read [link removed, see ThesisFlow]" in t for t in texts)
+    assert not any("evil.example" in m.as_string() for m in sent)
 
 
 def test_supervisor_request_and_meeting_reach_the_other_side(client, db):

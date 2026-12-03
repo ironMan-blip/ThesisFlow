@@ -4,6 +4,7 @@ Features call notify() inside their own transaction, so an alert exists only if 
 The background loop in main.py sends reminders and waiting emails every minute.
 """
 import logging
+import re
 import smtplib
 import ssl
 from collections.abc import Callable
@@ -35,6 +36,8 @@ MAX_EMAIL_ATTEMPTS = 5
 EMAIL_BATCH = 50
 # Set by main.py's email loop: wakes it to send at once (a verification code can't wait a minute). None in tests.
 on_queued: Callable[[], None] | None = None
+# A web address in text users wrote: alert emails show a note in its place (see send_emails).
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 
 def _now() -> datetime:
@@ -161,8 +164,8 @@ def _fake_server() -> _Server | None:
 def _message(
     sender: str, email: str, name: str | None, subject: str, link: str | None = None, text: str | None = None
 ) -> EmailMessage:
-    """One email. Only the app's own words go in (the alert title, or text it wrote, such as a code) and its own link:
-    never user text."""
+    """One email: the text (an alert's details, a code) and a link to the app. Text users wrote must have its web
+    addresses removed first (_LINK), so the only link in an email is the app's own."""
     url = settings.app_url.rstrip("/") + (link or "/")
     text = text or f"{subject}."
     msg = EmailMessage()
@@ -278,10 +281,11 @@ def send_emails(db: Session) -> None:
             if n is not None and not n.user.email_notifications:
                 db.delete(row)  # turned emails off after it was queued
             else:
-                # Title only: bodies quote what users wrote (comments, titles, notes), and a link there would reach
-                # the inbox from ThesisFlow's own sender. Titles are the app's text; the bell has the whole alert.
+                # The alert's details, not just its title. Bodies quote what users wrote (comments, notes), so web
+                # addresses are removed: a link must not reach the inbox from ThesisFlow's own sender.
                 to = (row.to_email, row.to_name, row.subject, None, row.body) if n is None else (
-                    n.user.email, n.user.full_name, n.title, n.link, None
+                    n.user.email, n.user.full_name, n.title, n.link,
+                    _LINK.sub("[link removed, see ThesisFlow]", n.body) if n.body else None,
                 )
                 try:
                     if mailer.servers_for(to[0]):
