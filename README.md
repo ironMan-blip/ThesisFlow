@@ -160,9 +160,9 @@ There are three roles. Each one sees only its own tools in the navigation and on
 
 | Role | Tools |
 |------|-------|
-| Student | Thesis group, Proposal, Proposal review, Deadlines, Account |
-| Faculty | Theses, Proposal review, Deadlines, Account |
-| Coordinator | Deadlines, Accounts, Deletion requests, Restart requests |
+| Student | Thesis group, Find a supervisor, Proposal, Proposal review, Deadlines, Expenses, Novelty alerts, Account |
+| Faculty | Theses, Research profile, Proposal review, Deadlines, Expenses, Novelty alerts, Account |
+| Coordinator | Deadlines, Supervisor allocation, Find a supervisor, Expense budget, Novelty checks, Accounts, Deletion requests, Restart requests |
 
 Waiting work (deletion, restart, supervision, title change and expense requests, invitations, new related papers) reaches the user as a notification in the bell. The bell also has a "Waiting for you" list (`waiting` in `GET /api/notifications`), counted from the live data, so open work stays there until it is done, even after its alert is read; the red count is unread alerts plus waiting items. The top of the dashboard shows the next deadline (the student's own running phase, else the countdown that ends soonest, from `next_deadline` in `GET /api/milestones`) with days, or hours on the last day, left. The nav is a fixed sidebar on desktop and a slide-out drawer on phones.
 
@@ -271,7 +271,15 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Every error is JSON `{"detail": "<one readable sentence>"}`. Validation errors (`422`) are turned into one sentence like `password: String should have at least 8 characters`, so the UI shows them as-is.
 - Common codes: `401` bad or expired token, `403` wrong role or unapproved, `404` not found, `409` a rule blocks the action (the detail says which), `413` too large, `422` bad input, `429` rate limited.
 
-### 12. Novelty alerts (F9)
+### 10. Supervisor suggestions (F10)
+
+- On **Find a supervisor** a student (or the coordinator, to place a group) types a topic in their own words and gets up to ten supervisors, closest first. Each shows a percentage and level (strong, good or possible match), how many places they have left, and the **evidence**: their closest papers (with links) or the listed interests that matched. The topic is matched inside the app and is never sent anywhere.
+- **Only supervisors with room** are suggested (F8): approved, not leaving, and under their limit. The answer says how many full supervisors were left out and how many with room have shared nothing and so cannot be matched.
+- On **Research profile** a supervisor lists up to ten interests and pastes their **OpenAlex author ID or ORCID iD** (bare or as a link). Their 50 most recent papers (title, abstract, year, link) are fetched from OpenAlex by a background job (once a minute it fetches up to five profiles that are due): right after a change, then weekly. Changing the ID drops the old papers. If OpenAlex is down the cache stays as it was and a retry follows after six hours; with no papers cached a supervisor is matched on their interests only. Only the supervisor's public ID goes to OpenAlex.
+- A supervisor's score is how close their closest paper, or their interests, is to the topic (the same word-based `topic_matching.score_papers` that F9 uses, so F3's semantic search will improve both). Below 10% a supervisor is not suggested. The percentage is a prompt to look at their work, not a verdict.
+- The coordinator also sees whose research is on file (interests, papers, fetch status) and can ask for everything to be fetched again.
+
+### 11. Novelty alerts (F9)
 
 - Every **7 days** a background job (it checks once a minute whether one is due) looks for papers published since the last check and compares them with the topic of every **watched group**: one with an accepted thesis (formed or active) and a proposal. The topic is the thesis title and abstract. Papers published before the proposal was first uploaded are never alerted: that is prior art, the originality check's (F3) job.
 - Papers come from `paper_sources`: **OpenAlex** first, **arXiv** as the backup. Only a few keywords of the topic are sent, never the abstract. If both are down, that group is skipped, the check is recorded as partial or failed, and the next one searches the same window again (each check also looks 14 days back, since a service can list a paper days late). Nothing else in the app depends on these services.
@@ -280,7 +288,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - The coordinator sees only the **checks** (when, how many groups, papers and alerts, what could not be checked) and can queue one with **Run a check now**; they never see a topic or a paper.
 - **F3 plug-in points:** `paper_sources.search_papers(query, since)` is the shared way to fetch published papers; `topic_matching.score_papers` is the one function that decides how close a paper is, so F3's semantic (embedding) search can replace its body without touching F9; `novelty_service.topic_of(thesis)` gives a group's topic text. Alerts store the paper's details themselves and reference nothing of F3's.
 
-### 11. Supervisor requests, limits and the queue (F8)
+### 12. Supervisor requests, limits and the queue (F8)
 
 - On **Thesis group**, a member of a ready group names up to **three supervisors in order**. The first is asked (it appears in their inbox with "you are their first choice" and a reply-by date). They accept, which forms the group, or decline.
 - The group **moves on to its next choice** when the supervisor **declines**, does not answer within **3 days** (a background job checks every 5 minutes), is **full**, or has their account deleted. The group sees each choice and where it stands. Only the supervisor being asked sees the request.
@@ -289,7 +297,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - On **Supervisor allocation** the coordinator sets the default limit and a limit per supervisor, sees each supervisor's load, and **places** each queued group with a supervisor who has room; the group is formed at once, as if they had accepted. This is the one place the coordinator sees a group, and only its name, members and choices, never the thesis. Every step (requested, asked, declined, expired, skipped, accepted, queued, placed, cancelled) is kept in the **allocation log**.
 - Supervisors see their own load and limit on **Theses**.
 
-### 10. Expenses (F7)
+### 13. Expenses (F7)
 
 - A thesis group logs its costs on **Expenses**: a category (GPU or cloud time, dataset, hardware, printing, other), what it was for, an amount in whole taka (BDT), the date (a Dhaka date, never in the future) and an optional receipt (PDF, PNG or JPG, up to 5 MB). Receipts are virus-scanned and PDFs are checked for scripts and attachments, like proposals, then kept on disk; the file type is read from the file's bytes, not from its name.
 - Expenses belong to the **thesis**, so every member of the group shares them. Logging opens once the group is **registered for P1** (`active`) and closes, read-only, when the thesis is completed or archived.
@@ -297,14 +305,14 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - The coordinator sets **one budget cap** (**Expense budget**) that applies to every group. Waiting and approved expenses count toward it; a rejected one frees its amount. The group is warned from 80% of the cap, and an expense that would pass the cap is refused. Lowering the cap never deletes expenses. With no cap set, nothing is limited. The coordinator sees no individual expenses.
 - Each page shows a budget summary (approved, waiting, left, per category) and can **export a cost summary** as CSV.
 
-### 11. Proposal review (F13)
+### 14. Proposal review (F13)
 
 - Everything happens on **Proposal review** (`/review`, the SRS `ReviewPage`); **Proposal** and **Theses** show each version's review status and link there. The page loads everything it shows from one call, `GET /api/proposals/review`; each write returns nothing and the page reloads it. The thesis's supervisor and joined co-supervisor open a comment on one **section** of the **latest** version. Each comment is a thread: the group's students and the reviewers reply under it. A reviewer can **resolve** a thread; a resolved thread takes no more replies.
 - Only the **supervisor** decides: **approve**, **ask for changes** or **reject**, the last two with a note (up to 2000 characters, like comments). A decision is final: to change it, the group uploads a new version. A new upload starts `pending`; older versions keep their decision and threads, and can no longer be decided or get new threads (replies on open threads still work).
 - The decision is a record for the group: it does not move phases or block uploads.
 - Review is open only while the thesis is `active` (`review_open`); archived theses are read-only. Anyone who can't view the thesis gets 404, and so does a student who left the group.
 
-### 12. Notifications and email (F14)
+### 15. Notifications and email (F14)
 
 - Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
 - Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator), and account steps to the account owner (sign-up approved; deletion scheduled by the coordinator, approved, rejected or cancelled). A rejected sign-up has no account left to hold an alert, so only its email is queued, with the same retries, and its address is dropped once sent.
@@ -330,7 +338,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `expenses` | One cost of a thesis (`thesis_id`): category, description, `amount` (whole taka), `spent_on`, `status` (`pending`, `approved`, `rejected`), who submitted and decided it, the decision note, and the receipt (`receipt_name` as uploaded, `receipt_stored` on disk, `receipt_type`). |
 | `budgets` | The coordinator's budget cap in whole taka. At most one row; it applies to every group. |
 | `supervisor_requests` | A group's ordered supervisor choices (`thesis_id`, `supervisor_id`, `rank` 1 to 3, `state`: `waiting`, `asked`, `accepted`, `declined`, `expired`, `skipped`, `note` for why it was skipped, `asked_at`). The one `asked` is `theses.supervisor_id`; a pending thesis with no supervisor is in the queue. |
-| `faculty_profiles` | A faculty member's own limit on supervised groups (`max_groups`; empty = the default applies). Research interests for supervisor suggestions (F10) go here. |
+| `faculty_profiles` | A faculty member's own limit on supervised groups (`max_groups`; empty = the default applies), and their research for suggestions: `interests` (comma-separated tags), their `openalex_author` ID or ORCID iD, and the state of the last fetch of their papers (`sync_status`: `none`, `waiting`, `ok`, `failed`). |
+| `faculty_papers` | A supervisor's paper copied from OpenAlex (title, abstract, year, link), so suggestions need no internet. At most 50 per supervisor; public data. |
 | `supervision_settings` | The coordinator's default limit on groups per supervisor. At most one row; no row means no limit. |
 | `allocation_events` | The allocation log: each step of a supervisor request, with the group name copied so it survives a cancel. |
 | `novelty_runs` | One check for new papers: weekly or asked for by the coordinator (`status`: `queued`, `running`, `ok`, `partial`, `failed`), the window searched (`since`), and how many groups, papers and alerts it covered. The last `ok` run says where the next window starts. |
@@ -445,6 +454,9 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | GET | `/api/novelty/mine`, `/api/novelty/thesis/{id}` (alerts, unread count, when it was last checked) | student (own); the thesis's supervisor and joined co-supervisor |
 | POST | `/api/novelty/mine/read`, `/api/novelty/thesis/{id}/read` (mark all read for the caller's side) | student (own); the thesis's supervisor and joined co-supervisor |
 | GET / POST | `/api/novelty/runs` (the last checks; queue a check now, one at a time) | coordinator |
+| POST | `/api/recommendations/supervisors` (`{topic}`: supervisors with room, closest research first, with evidence) | student, coordinator |
+| GET / PUT | `/api/recommendations/profile` (`{interests, openalex_author}`) | faculty |
+| GET / POST | `/api/recommendations/research`, `/research/sync` (whose research is on file; fetch it all again) | coordinator |
 | GET | `/api/proposals/mine` | student |
 | POST | `/api/proposals/mine/versions` | student |
 | POST | `/api/proposals/mine/title-change` (`{title, abstract}`) | student (own thesis) |

@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -49,13 +49,36 @@ class SupervisorRequest(Base):
 
 
 class FacultyProfile(Base):
-    """What the app keeps about a faculty member beyond their account. F8: their own limit on supervised groups;
-    F10 (supervisor suggestions) adds their research interests here."""
+    """What the app keeps about a faculty member beyond their account. F8: their own limit on supervised groups. F10: what
+    they research, so a group can be pointed to supervisors whose work matches its topic. Rows are made when first needed."""
 
     __tablename__ = "faculty_profiles"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     max_groups: Mapped[int | None] = mapped_column(Integer)  # None = the default limit applies
+    interests: Mapped[str] = mapped_column(Text, default="", server_default="")  # comma-separated lowercase tags, written by them
+    openalex_author: Mapped[str | None] = mapped_column(String(40))  # their OpenAlex author ID (A123...) or ORCID iD
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last time their papers were fetched
+    sync_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_status: Mapped[str] = mapped_column(String(10), default="none", server_default="none")  # none, waiting, ok, failed
+    sync_note: Mapped[str] = mapped_column(String(120), default="", server_default="")
+
+    papers = relationship("FacultyPaper", cascade="all, delete-orphan", passive_deletes=True, order_by="FacultyPaper.year.desc()")
+
+
+class FacultyPaper(Base):
+    """One paper of a supervisor, copied from OpenAlex so suggestions never wait on the internet. Public data."""
+
+    __tablename__ = "faculty_papers"
+    __table_args__ = (UniqueConstraint("faculty_id", "source_id", name="uq_faculty_papers_paper"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    faculty_id: Mapped[int] = mapped_column(ForeignKey("faculty_profiles.user_id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[str] = mapped_column(String(255))  # the OpenAlex work ID
+    title: Mapped[str] = mapped_column(String(500))
+    abstract: Mapped[str] = mapped_column(String(2000), default="", server_default="")
+    year: Mapped[int | None] = mapped_column(Integer)
+    url: Mapped[str] = mapped_column(String(500), default="", server_default="")  # plain http(s), or empty
 
 
 class SupervisionSettings(Base):

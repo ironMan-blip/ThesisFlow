@@ -94,14 +94,14 @@ def _abstract(inverted: dict | None) -> str:
     return " ".join(slots[i] for i in sorted(slots))
 
 
-def openalex(query: str, since: date | None, limit: int) -> list[Paper]:
-    params = {
-        "search": query,
-        "per-page": limit,
-        "select": "id,doi,title,publication_date,authorships,abstract_inverted_index,primary_location",
-    }
-    if since:
-        params["filter"] = f"from_publication_date:{since.isoformat()}"
+OPENALEX_FIELDS = "id,doi,title,publication_date,authorships,abstract_inverted_index,primary_location"
+AUTHOR_ID = re.compile(r"^A\d{4,12}$")  # an OpenAlex author ID
+ORCID = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
+
+
+def _openalex_papers(params: dict) -> list[Paper]:
+    """Ask OpenAlex's works endpoint and read what it sends back."""
+    params = {**params, "select": OPENALEX_FIELDS}
     if settings.openalex_mailto:
         params["mailto"] = settings.openalex_mailto  # OpenAlex's "polite pool": faster, more reliable answers
     try:
@@ -126,6 +126,28 @@ def openalex(query: str, since: date | None, limit: int) -> list[Paper]:
             )
         )
     return papers
+
+
+def openalex(query: str, since: date | None, limit: int) -> list[Paper]:
+    params = {"search": query, "per-page": limit}
+    if since:
+        params["filter"] = f"from_publication_date:{since.isoformat()}"
+    return _openalex_papers(params)
+
+
+def author_key(text: str) -> str | None:
+    """What a person pasted as their OpenAlex author ID or ORCID iD (bare, or as a link), made plain; None if it is neither."""
+    t = re.sub(r"^(https?://)?(www\.)?(openalex\.org/(authors/)?|orcid\.org/)", "", text.strip().rstrip("/"), flags=re.I).upper()
+    return t if AUTHOR_ID.match(t) or ORCID.match(t) else None
+
+
+def openalex_author_works(author: str, limit: int) -> list[Paper]:
+    """One researcher's most recent papers, for F10's supervisor suggestions. `author` is anything author_key accepts."""
+    key = author_key(author)
+    if key is None:
+        raise SourceError("not an OpenAlex author ID or an ORCID iD")
+    flt = f"author.id:{key}" if AUTHOR_ID.match(key) else f"author.orcid:{key}"
+    return _openalex_papers({"filter": flt, "sort": "publication_date:desc", "per-page": limit})
 
 
 def arxiv(query: str, since: date | None, limit: int) -> list[Paper]:

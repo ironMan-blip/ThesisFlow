@@ -10,14 +10,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
-from app.controllers import novelty_controller, account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, notification_controller, proposal_controller, review_controller, semester_controller, supervision_controller, thesis_controller
+from app.controllers import novelty_controller, account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, notification_controller, proposal_controller, recommendation_controller, review_controller, semester_controller, supervision_controller, thesis_controller
 from app import virus_scan
 from app.config import settings
 from app.database import SessionLocal, get_db
 from app.deps import user_for_token
 from app.rate_limit import rate_limit
 from app.security import request_token
-from app.services import novelty_service, account_service, auth_service, notification_service, progress_service, supervision_service
+from app.services import novelty_service, account_service, auth_service, notification_service, progress_service, research_service, supervision_service
 
 # Only uploads are bigger than this, and only signed-in students upload.
 ANONYMOUS_BODY_LIMIT = 64 * 1024
@@ -120,6 +120,24 @@ async def _novelty_loop() -> None:
         await asyncio.sleep(NOVELTY_CHECK_SECONDS)
 
 
+def _fetch_supervisor_research() -> None:
+    with SessionLocal() as db:
+        fetched = research_service.work(db)
+    if fetched:
+        log.info("Supervisor research fetched for %s profiles", fetched)
+
+
+async def _research_loop() -> None:
+    # Fetches each supervisor's papers from OpenAlex: soon after they change their profile, then every week. A few per
+    # round, in a worker thread; a failure here never stops the app (suggestions use what is already cached).
+    while True:
+        try:
+            await run_in_threadpool(_fetch_supervisor_research)
+        except Exception:
+            log.exception("Fetching supervisor research failed; trying again next round")
+        await asyncio.sleep(NOVELTY_CHECK_SECONDS)
+
+
 async def _warm_up_scanner() -> None:
     # In the background, so startup never waits on clamd. It may still be loading signatures, so keep trying.
     stored = Path(settings.upload_dir, "proposals").glob("*.pdf")
@@ -139,7 +157,7 @@ async def lifespan(_: FastAPI):
     with SessionLocal() as db:
         auth_service.ensure_admin(db)
         progress_service.ensure_semester(db)
-    tasks = [asyncio.create_task(_deletion_loop()), asyncio.create_task(_request_loop()), asyncio.create_task(_notification_loop()), asyncio.create_task(_novelty_loop()), asyncio.create_task(_warm_up_scanner())]
+    tasks = [asyncio.create_task(_deletion_loop()), asyncio.create_task(_request_loop()), asyncio.create_task(_notification_loop()), asyncio.create_task(_novelty_loop()), asyncio.create_task(_research_loop()), asyncio.create_task(_warm_up_scanner())]
     yield
     for task in tasks:
         task.cancel()
@@ -208,6 +226,7 @@ app.include_router(meeting_controller.router)
 app.include_router(expense_controller.router)
 app.include_router(supervision_controller.router)
 app.include_router(novelty_controller.router)
+app.include_router(recommendation_controller.router)
 app.include_router(semester_controller.router)
 app.include_router(notification_controller.router)
 
