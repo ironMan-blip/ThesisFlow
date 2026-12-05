@@ -5,12 +5,12 @@ from app.models.milestone import Deliverable, GroupMilestone, MilestoneTemplate,
 from app.models.proposal import FeedbackComment, FeedbackThread, Proposal, ProposalSection, ProposalVersion, ReviewStatus
 from app.models.semester import Semester
 from app.models.novelty import NoveltyAlert, NoveltyRun, RunStatus
-from app.models.supervision import AllocationEvent, FacultyProfile, RequestState, SupervisionSettings, SupervisorRequest
+from app.models.supervision import AllocationEvent, FacultyPaper, FacultyProfile, RequestState, SupervisionSettings, SupervisorRequest
 from app.models.thesis import Thesis, ThesisStatus, TitleChange
 from app.models.user import Role, User
 from app.models.expense import Budget, Expense, ExpenseCategory, ExpenseStatus
 from app.models.group import Group, GroupMember, Invitation, InvitationStatus, StudentProfile
 
 __all__ = [
-    "Deliverable", "EmailOutbox", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Notification", "NoveltyAlert", "NoveltyRun", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "RunStatus", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User",
+    "Deliverable", "EmailOutbox", "FacultyPaper", "FacultyProfile", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Notification", "NoveltyAlert", "NoveltyRun", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "RunStatus", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User",
 ]

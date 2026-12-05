@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { Alerts, Icon, ICONS, PageHeader, Person, Skeleton, ThesisBadge } from "../components/ui";
 import { memberNames, personName, when } from "../format";
@@ -278,6 +279,9 @@ export default function ThesisPage() {
                     </select>
                   </label>
                 ))}
+                <p className="text-sm text-zinc-500">
+                  Not sure who to pick? <Link to="/suggestions" className="font-medium text-teal-700 hover:underline">Find supervisors by your topic</Link>.
+                </p>
                 <p className="text-sm text-zinc-500">
                   They are asked one at a time, in this order. A supervisor who is full is skipped, and one who doesn't answer within {state.reply_days} days is skipped too.
                 </p>

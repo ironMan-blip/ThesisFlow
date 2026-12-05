@@ -25,6 +25,14 @@ export const TOOLS = {
     to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   },
+  suggestions: {
+    to: "/suggestions", title: "Find a supervisor", text: "Describe a topic and see supervisors with room whose research is closest.",
+    icon: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v6M8 11h6" /></>,
+  },
+  research_profile: {
+    to: "/research-profile", title: "Research profile", text: "List what you research so groups can find you when they look for a supervisor.",
+    icon: <><path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2" /><path d="M9 8h6M9 12h4" /></>,
+  },
   novelty: {
     to: "/novelty", title: "Novelty alerts", text: "New papers close to a thesis topic, found by the weekly check.",
     icon: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></>,
