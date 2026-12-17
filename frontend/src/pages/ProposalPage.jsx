@@ -80,7 +80,7 @@ export default function ProposalPage() {
           <div className="fieldset">
             <span>PDF file</span>
             {/* The real input covers the box, so click and drag-and-drop both work natively. */}
-            <div className={`relative mt-1.5 flex flex-col items-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition
+            <div className={`relative mt-1.5 flex min-w-0 flex-col items-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition
               focus-within:border-teal-600 focus-within:ring-3 focus-within:ring-teal-600/15 hover:border-teal-500 hover:bg-teal-50/40
               has-disabled:border-zinc-200 has-disabled:bg-zinc-50 has-disabled:opacity-60 has-disabled:pointer-events-none ${
                 fileName ? "border-teal-300 bg-teal-50/40" : "border-zinc-300"
