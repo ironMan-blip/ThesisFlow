@@ -8,8 +8,8 @@ import { useAction } from "../useAction";
 
 const day = (d) => (d ? new Date(`${d}T00:00:00+06:00`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "Asia/Dhaka" }) : "date unknown");
 const LEVEL = {
-  "very close": { badge: "badge-soft badge-error", bar: "bg-red-600" },
-  close: { badge: "badge-soft badge-warning", bar: "bg-amber-500" },
+  "very close": { badge: "badge-soft badge-error", bar: "progress-error" },
+  close: { badge: "badge-soft badge-warning", bar: "progress-warning" },
 };
 const RUN_STATUS = {
   queued: ["Queued", "badge-soft"],
@@ -42,9 +42,7 @@ function AlertCard({ a }) {
             <span className={`badge badge-sm capitalize ${level.badge}`}>{a.level}</span>
             <span className="font-semibold tabular-nums">{a.similarity}%</span>
           </p>
-          <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-label="Similarity to your topic" aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.similarity}>
-            <div className={`h-full ${level.bar}`} style={{ width: `${a.similarity}%` }} />
-          </div>
+          <progress className={`progress h-1.5 ${level.bar}`} value={a.similarity} max={100} aria-label="Similarity to your topic" />
         </div>
       </div>
       {a.summary && <p className="line-clamp-3 break-words text-sm text-zinc-600">{a.summary}</p>}

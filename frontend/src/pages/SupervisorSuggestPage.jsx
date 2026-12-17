@@ -7,9 +7,9 @@ import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
 
 const LEVEL = {
-  "strong match": { badge: "badge-soft badge-primary", bar: "bg-teal-600" },
-  "good match": { badge: "badge-soft badge-primary", bar: "bg-teal-500" },
-  "possible match": { badge: "badge-soft", bar: "bg-zinc-400" },
+  "strong match": { badge: "badge-soft badge-primary", bar: "progress-primary" },
+  "good match": { badge: "badge-soft badge-primary", bar: "progress-accent" },
+  "possible match": { badge: "badge-soft", bar: "progress-neutral" },
 };
 const SYNC = {
   none: ["No OpenAlex ID", "badge-soft"],
@@ -35,9 +35,7 @@ function Suggestion({ s }) {
             <span className={`badge badge-sm ${level.badge}`}>{s.level}</span>
             <span className="font-semibold tabular-nums">{s.score}%</span>
           </p>
-          <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-label="How close their research is to your topic" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.score}>
-            <div className={`h-full ${level.bar}`} style={{ width: `${s.score}%` }} />
-          </div>
+          <progress className={`progress h-1.5 ${level.bar}`} value={s.score} max={100} aria-label="How close their research is to your topic" />
         </div>
       </div>
       {s.basis === "interests" && <p className="text-sm text-zinc-600">Matched on the interests they listed only: they have no papers on file yet.</p>}
