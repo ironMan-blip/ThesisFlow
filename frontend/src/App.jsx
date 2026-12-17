@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import AccountPage from "./pages/AccountPage";
 import AccountsPage from "./pages/AccountsPage";
@@ -26,8 +26,6 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       {/* Pages that need a logged-in user go inside Layout. */}
       <Route element={<Layout />}>
-        {/* Semester setup now lives on the Deadlines page. */}
-        <Route path="/semester" element={<Navigate to="/deadlines" replace />} />
         <Route path="/" element={<HomePage />} />
         <Route path="/thesis" element={<ThesisPage />} />
         <Route path="/theses" element={<ThesesPage />} />

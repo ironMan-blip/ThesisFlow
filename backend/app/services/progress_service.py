@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.group import MIN_MEMBERS
 from app.models.milestone import Deliverable, GroupMilestone, MilestoneTemplate, Phase
@@ -423,7 +423,7 @@ def _restarts():
 
 
 def pending_restarts(db: Session) -> list[User]:
-    return list(db.scalars(_restarts().order_by(User.restart_requested_at)))
+    return list(db.scalars(_restarts().options(selectinload(User.thesis)).order_by(User.restart_requested_at)))
 
 
 def _restart_pending(db: Session, user_id: int) -> User:

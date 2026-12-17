@@ -9,8 +9,8 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, select
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.user import DELETION_DELAY, VERIFY_WINDOW, Role, User
 from app.services import (
@@ -20,10 +20,6 @@ from app.services import (
 DELETED_BY_COORDINATOR = "Your ThesisFlow account was deleted"
 
 log = logging.getLogger(__name__)
-
-
-def _deletions() -> Select:
-    return select(User).where(User.deletion_requested_at.is_not(None))
 
 
 def purge_lapsed_signups(db: Session, now: datetime | None = None) -> int:
@@ -90,7 +86,8 @@ def approve_deletion(db: Session, user_id: int) -> User:
 
 
 def pending_deletions(db: Session) -> list[User]:
-    return list(db.scalars(_deletions().order_by(User.deletion_requested_at)))
+    query = select(User).where(User.deletion_requested_at.is_not(None)).options(selectinload(User.thesis))
+    return list(db.scalars(query.order_by(User.deletion_requested_at)))
 
 
 def _locked(db: Session, user_id: int) -> User | None:
@@ -116,7 +113,7 @@ def list_accounts(db: Session, role: Role | None = None, id_prefix: str = "") ->
     )
     if role:
         query = query.where(User.role == role)
-    return list(db.scalars(query.order_by(User.role, User.full_name)))
+    return list(db.scalars(query.options(selectinload(User.thesis)).order_by(User.role, User.full_name)))
 
 
 def _delete(db: Session, user: User) -> None:

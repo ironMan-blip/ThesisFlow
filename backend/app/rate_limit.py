@@ -12,7 +12,7 @@ from redis import Redis, RedisError
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
-from app.security import DEVICE_COOKIE, decode_access_token, device_account, request_token
+from app.security import DEVICE_COOKIE, client_ip, decode_access_token, device_account, request_token
 
 WINDOW_SECONDS = 60
 # Per-IP limits. Behind Docker Desktop every client shows up as one gateway IP, so these are loose;
@@ -203,7 +203,7 @@ async def rate_limit(request: Request, call_next):
     if rule is None:
         return await call_next(request)
     prefix, limit = rule
-    who = request.client.host if request.client else "unknown"
+    who = client_ip(request)
     if prefix == "/api/":
         # Signed-in users get their own bucket, so users sharing an IP (NAT, Docker Desktop) don't starve each other.
         token = request_token(request)

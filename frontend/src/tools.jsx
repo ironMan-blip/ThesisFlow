@@ -74,7 +74,7 @@ export const TOOLS = {
 
 // How the sidebar and dashboard group the tools a user has. "account" sits in the sidebar footer instead;
 // a tool listed in no section shows under "More", so a new tool never goes missing.
-export const SECTIONS = [
+const SECTIONS = [
   ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "meetings", "expenses"]],
   ["Team and research", ["teammates", "suggestions", "research_profile", "novelty"]],
   ["Administration", ["accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget"]],

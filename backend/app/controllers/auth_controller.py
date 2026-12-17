@@ -11,7 +11,9 @@ from app.schemas.user import (
 )
 from app.config import settings
 from app import rate_limit
-from app.security import CSRF_HEADER, DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
+from app.security import (
+    CSRF_HEADER, DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, client_ip, create_device_token, device_account,
+)
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -27,22 +29,18 @@ def signup_options():
     "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)]
 )
 def register(request: Request, data: UserCreate, db: Session = Depends(get_db)):
-    return auth_service.register(db, data, _ip(request))
-
-
-def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return auth_service.register(db, data, client_ip(request))
 
 
 # The sign-up's code from its email. Sent with its ID and password, so only who registered can verify.
 @router.post("/verify-email", response_model=UserOut, dependencies=[Depends(same_origin)])
 def verify_email(request: Request, data: VerifyEmailIn, db: Session = Depends(get_db)):
-    return auth_service.verify_email(db, data.id_number, data.password, data.code, _ip(request))
+    return auth_service.verify_email(db, data.id_number, data.password, data.code, client_ip(request))
 
 
 @router.post("/verify-email/resend", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 def resend_code(request: Request, data: ResendCodeIn, db: Session = Depends(get_db)):
-    auth_service.resend_code(db, data.id_number, data.password, _ip(request))
+    auth_service.resend_code(db, data.id_number, data.password, client_ip(request))
 
 
 @router.post("/login", response_model=Token, dependencies=[Depends(same_origin)])
@@ -50,7 +48,7 @@ def login(
     request: Request, response: Response, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
     # OAuth2 form uses "username"; we treat it as the 8-digit ID number.
-    ip = _ip(request)
+    ip = client_ip(request)
     device = device_account(request.cookies.get(DEVICE_COOKIE))
     if device and (retry := rate_limit.login_hit(ip, device, form.username)):
         raise rate_limit.too_many(retry)
@@ -78,7 +76,7 @@ def change_password(
     db: Session = Depends(get_db),
 ):
     # Every other session ends; this browser gets a fresh one so it stays logged in.
-    return _session(request, response, auth_service.change_password(db, user, data.current_password, data.new_password, _ip(request)))
+    return _session(request, response, auth_service.change_password(db, user, data.current_password, data.new_password, client_ip(request)))
 
 
 @router.post("/password-reset", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
@@ -86,13 +84,13 @@ def request_password_reset(
     request: Request, data: PasswordResetRequestIn, background: BackgroundTasks, db: Session = Depends(get_db)
 ):
     # After the reply is sent, so how long the reply takes can't tell which IDs have accounts.
-    background.add_task(auth_service.request_password_reset, db, data.id_number, _ip(request))
+    background.add_task(auth_service.request_password_reset, db, data.id_number, client_ip(request))
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 def reset_password(request: Request, data: PasswordResetIn, db: Session = Depends(get_db)):
     device = device_account(request.cookies.get(DEVICE_COOKIE))
-    auth_service.reset_password(db, data.id_number, data.code, data.new_password, _ip(request), device)
+    auth_service.reset_password(db, data.id_number, data.code, data.new_password, client_ip(request), device)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
