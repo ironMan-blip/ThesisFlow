@@ -29,6 +29,14 @@ KNOWN_IPS_PER_ACCOUNT = 5
 UPLOADS_PER_USER = 30
 # Per user, review comments and replies together: each one is an alert and an email to everyone on the thesis.
 COMMENTS_PER_USER = 20
+DAY_SECONDS = 24 * 60 * 60
+# Wrong emailed codes (sign-up and password reset), per IP and per sign-up email, a day. Each sign-up only gets 10
+# tries, but a lapsed one can register again with fresh tries, and many emails can be tried at once: these cap the total.
+WRONG_CODES_PER_IP_DAY = 100
+WRONG_CODES_PER_EMAIL_DAY = 20
+# Code emails (sign-up, resend, reset) to real addresses per IP a day, so nobody can use up the SMTP daily quota
+# (Gmail: ~500) and stop everyone's codes. Fake .test addresses go to Mailpit and don't count.
+CODE_EMAILS_PER_IP_DAY = 50
 # While Redis is down, wait this long before trying it again, so each request doesn't wait on a dead server.
 REDIS_RETRY_SECONDS = 10
 # Fallback store only: callers choose keys (IDs typed at login), so its size is capped.
@@ -45,6 +53,7 @@ _redis_down_until = 0.0
 # memory alone keeps limiting, with the counts from before the outage. After the outage memory still holds what
 # Redis missed, so a request must pass both.
 _hits: dict[str, deque[float]] = defaultdict(deque)
+_windows: dict[str, int] = {}  # keys with a window other than WINDOW_SECONDS, so the sweep keeps them long enough
 _next_sweep = 0.0
 _known_ips: dict[str, deque[str]] = defaultdict(lambda: deque(maxlen=KNOWN_IPS_PER_ACCOUNT))
 
@@ -67,19 +76,22 @@ def _try_redis(call: Callable[[], T], default: T) -> T:
     return default
 
 
-def _memory_hit(key: str, limit: int) -> int | None:
+def _memory_hit(key: str, limit: int, window: int) -> int | None:
     global _next_sweep
     now = time.monotonic()
     if len(_hits) > MAX_KEYS and now >= _next_sweep:
         # At most one full scan a second, so a flood of live keys can't make every request scan them all.
         _next_sweep = now + 1
-        for k in [k for k, h in _hits.items() if not h or now - h[-1] > WINDOW_SECONDS]:
+        for k in [k for k, h in _hits.items() if not h or now - h[-1] > _windows.get(k, WINDOW_SECONDS)]:
             del _hits[k]
+            _windows.pop(k, None)
+    if window != WINDOW_SECONDS:
+        _windows[key] = window
     hits = _hits[key]
-    while hits and now - hits[0] > WINDOW_SECONDS:
+    while hits and now - hits[0] > window:
         hits.popleft()
     if len(hits) >= limit:
-        return int(WINDOW_SECONDS - (now - hits[0])) + 1
+        return int(window - (now - hits[0])) + 1
     hits.append(now)
     return None
 
@@ -140,18 +152,36 @@ def _limit_for(path: str) -> tuple[str, int] | None:
     return None
 
 
-def hit(key: tuple[str, ...], limit: int) -> int | None:
+def hit(key: tuple[str, ...], limit: int, window: int = WINDOW_SECONDS) -> int | None:
     """Record one request for key. Returns seconds to wait if over the limit, else None."""
     k = _key(*key)
 
     def use_redis() -> int | None:
-        return _hit_script(keys=[k], args=[limit, WINDOW_SECONDS, uuid.uuid4().hex], client=redis) or None
+        return _hit_script(keys=[k], args=[limit, window, uuid.uuid4().hex], client=redis) or None
 
-    if retry := _memory_hit(k, limit):
+    if retry := _memory_hit(k, limit, window):
         return retry
     if (retry := _try_redis(use_redis, None)) and _hits.get(k):
         _hits[k].pop()  # refused, so it doesn't count in memory either
     return retry
+
+
+def hit_all(keys: list[tuple[tuple[str, ...], int]], window: int = WINDOW_SECONDS) -> int | None:
+    """hit() each (key, limit); if one is over, take back the ones already recorded and return its wait."""
+    for i, (key, limit) in enumerate(keys):
+        if retry := hit(key, limit, window):
+            for done, _ in keys[:i]:
+                unhit(done)
+            return retry
+    return None
+
+
+def login_hit(ip: str, device: str | None, account: str) -> int | None:
+    """The per-IP login limit, for a login sent with a device cookie (the middleware leaves those to the route, as only
+    the route knows whose login it is). The cookie's own bucket is used only for logging in to the account it names,
+    so cookies for accounts someone owns can't add to their budget for guessing other accounts."""
+    who = f"device:{account}" if device == account else ip
+    return hit((who, "/api/auth/login"), LIMITS["/api/auth/login"])
 
 
 def unhit(key: tuple[str, ...]) -> None:
@@ -178,10 +208,10 @@ async def rate_limit(request: Request, call_next):
         claims = token and decode_access_token(token)
         if claims:
             who = f"user:{claims[0]}"
-    elif prefix == "/api/auth/login" and (account := device_account(request.cookies.get(DEVICE_COOKIE))):
-        # Same idea for logins: a guesser sharing the IP can't use up the owner's browser's budget.
-        # Keyed by account, not cookie, so logging in again for fresh cookies gives no extra buckets.
-        who = f"device:{account}"
+    elif prefix == "/api/auth/login" and device_account(request.cookies.get(DEVICE_COOKIE)):
+        # Same idea for logins: a guesser sharing the IP can't use up the owner's browser's budget. Counted by the
+        # route (login_hit), which knows which account is logging in.
+        return await call_next(request)
     # The Redis client is blocking; keep it off the event loop.
     if retry := await run_in_threadpool(hit, (who, prefix), limit):
         exc = too_many(retry)
@@ -193,6 +223,7 @@ def reset() -> None:
     """Tests only: wipes the whole Redis database the client points at, and the memory fallback."""
     global _redis_down_until, _next_sweep
     _hits.clear()
+    _windows.clear()
     _known_ips.clear()
     _redis_down_until = _next_sweep = 0.0
     redis.flushdb()

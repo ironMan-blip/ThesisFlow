@@ -11,7 +11,7 @@ from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.services.progress_service import current_semester_id
 from tests.conftest import engine
-from tests.helpers import PDF, REASON, ask_supervisor, auth, close_registration, form_group, me, roll, run_deletions_due, student, supervised_student, upload
+from tests.helpers import PDF, DELETION, REASON, ask_supervisor, auth, close_registration, form_group, me, roll, run_deletions_due, student, supervised_student, upload
 
 pytestmark = pytest.mark.usefixtures("timelines")
 
@@ -441,7 +441,7 @@ def test_faculty_who_accepted_a_group_are_kept_until_its_thesis_ends(client, db)
     s = auth(client, db, "s@x.com")
     schedule = lambda h: client.post(f"/api/auth/accounts/{me(client, h)['id']}/deletion", headers=coord, json=REASON).status_code
     unschedule = lambda h: client.delete(f"/api/auth/deletion-requests/{me(client, h)['id']}", headers=coord).status_code
-    ask_delete = lambda h: client.post("/api/auth/me/deletion-request", headers=h, json=REASON).status_code
+    ask_delete = lambda h: client.post("/api/auth/me/deletion-request", headers=h, json=DELETION).status_code
 
     ask(client, db, s, sup)
     assert ask_delete(sup) == 200  # a request they haven't accepted doesn't keep them
@@ -469,7 +469,7 @@ def test_a_deletion_drops_requests_not_yet_accepted(client, db):
     form_group(client, db, s2, sup2)
     add_co(client, s2, f)
     fid = me(client, f)["id"]
-    assert client.post("/api/auth/me/deletion-request", headers=f, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=f, json=DELETION).status_code == 200
     assert client.post(f"/api/auth/deletion-requests/{fid}/approve", headers=coord).status_code == 200
 
     s3 = auth(client, db, "s3@x.com")

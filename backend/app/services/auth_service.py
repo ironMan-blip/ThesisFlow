@@ -51,6 +51,20 @@ def _send_code(db: Session, user: User, now: datetime) -> None:
     db.commit()
 
 
+def _limit_code_emails(email: str, ip: str) -> int | None:
+    """Count a code email from this IP (rate_limit.CODE_EMAILS_PER_IP_DAY); seconds to wait if over. Fake mail is free."""
+    if notification_service.is_fake(email):
+        return None
+    return rate_limit.hit(("code-emails", ip), rate_limit.CODE_EMAILS_PER_IP_DAY, rate_limit.DAY_SECONDS)
+
+
+def _too_many_codes(retry: int, what: str) -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS, f"Too many {what} from this network today. Try again later",
+        headers={"Retry-After": str(retry)},
+    )
+
+
 def get_by_email(db: Session, email: str) -> User | None:
     # Emails are stored lowercase, so every lookup goes through here.
     return db.scalar(select(User).where(User.email == email.lower()))
@@ -96,7 +110,7 @@ def create_user(
     return user
 
 
-def register(db: Session, data: UserCreate) -> User:
+def register(db: Session, data: UserCreate, ip: str) -> User:
     # Every sign-up verifies its email with a code; entering it approves the account, and then the user can log in.
     now = datetime.now(timezone.utc)
     # Locked, so a sign-up verifying at the same moment is either seen here as approved, or finds itself gone;
@@ -112,6 +126,8 @@ def register(db: Session, data: UserCreate) -> User:
     if any(u.approved or (u.email == email and now < u.request_expires_at) for u in existing):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
+    if retry := _limit_code_emails(email, ip):  # nothing changed yet: the stale rows below go only with a sent code
+        raise _too_many_codes(retry, "sign-ups")
     # Every other unverified sign-up in the way (lapsed, or holding this ID or initials under another email) is
     # replaced: it proves nothing yet, so it must not keep the real owner of an ID or initials out by re-registering.
     # An approved holder of the initials is refused by create_user.
@@ -166,11 +182,8 @@ def _authenticate(db: Session, id_number: str, password: str, ip: str, device: s
         keys = [(("login", account, ip), rate_limit.LOGIN_PER_ACCOUNT)]
         if not rate_limit.is_known_ip(account, ip):
             keys.append((("login", account), rate_limit.LOGIN_PER_ACCOUNT_ALL_IPS))
-    for i, (key, limit) in enumerate(keys):
-        if retry := rate_limit.hit(key, limit):
-            for done, _ in keys[:i]:
-                rate_limit.unhit(done)
-            raise rate_limit.too_many(retry)
+    if retry := rate_limit.hit_all(keys):
+        raise rate_limit.too_many(retry)
     # Sign-up caps passwords at MAX_PASSWORD, so a longer one can't be right; skip hashing a huge input.
     user = get_by_id_number(db, id_number) if len(password) <= MAX_PASSWORD else None
     # Hash even for unknown IDs so response time doesn't reveal which IDs exist.
@@ -226,6 +239,14 @@ def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[Us
 def verify_email(db: Session, id_number: str, password: str, code: str, ip: str) -> User:
     """The sign-up's code from its email: verified, the account is approved and the user can log in."""
     user, now = _unverified(db, id_number, password, ip)
+    # Across sign-ups: a lapsed one can register again with fresh tries, and many emails can be guessed at at once.
+    # Counted before checking, like login; a right code is taken back.
+    guesses = [
+        (("code-ip", ip), rate_limit.WRONG_CODES_PER_IP_DAY),
+        (("code-email", user.email), rate_limit.WRONG_CODES_PER_EMAIL_DAY),
+    ]
+    if retry := rate_limit.hit_all(guesses, rate_limit.DAY_SECONDS):
+        raise _too_many_codes(retry, "wrong codes")
     if not hmac.compare_digest(user.verification_code_hash or "", _code_hash(user, code)):
         user.verification_attempts += 1
         db.commit()
@@ -235,6 +256,8 @@ def verify_email(db: Session, id_number: str, password: str, code: str, ip: str)
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Wrong code. Use the latest code we emailed you ({left} tries left)"
         )
+    for key, _ in guesses:
+        rate_limit.unhit(key)
     user.email_verified_at, user.verification_code_hash, user.approved = now, None, True
     db.commit()
     db.refresh(user)
@@ -249,7 +272,19 @@ def resend_code(db: Session, id_number: str, password: str, ip: str) -> None:
             status.HTTP_429_TOO_MANY_REQUESTS, f"Wait {seconds} seconds before asking for a new code",
             headers={"Retry-After": str(seconds)},
         )
+    if retry := _limit_code_emails(user.email, ip):
+        raise _too_many_codes(retry, "code emails")
     _send_code(db, user, now)
+
+
+def check_current_password(db: Session, user: User, current: str, ip: str) -> None:
+    """400 unless current is the signed-in user's password: for steps a stolen session must not take alone."""
+    try:
+        _authenticate(db, user.id_number, current, ip)  # under the login limits, so a stolen session can't guess it
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong current password") from None
+        raise
 
 
 def change_password(db: Session, user: User, current: str, new: str, ip: str) -> str:
@@ -257,12 +292,7 @@ def change_password(db: Session, user: User, current: str, new: str, ip: str) ->
     if user.role == Role.coordinator:
         # ensure_admin resets it to ADMIN_PASSWORD on every start, so a change here would silently undo itself.
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The coordinator's password is ADMIN_PASSWORD in .env")
-    try:
-        _authenticate(db, user.id_number, current, ip)  # under the login limits, so a stolen session can't guess it
-    except HTTPException as exc:
-        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong current password") from None
-        raise
+    check_current_password(db, user, current, ip)
     user.password_hash = hash_password(new)
     user.reset_code_hash, user.reset_attempts = None, 0
     db.commit()
@@ -273,8 +303,9 @@ RESET_SUBJECT = "Your ThesisFlow password reset code"
 RESET_REFUSED = "Wrong or expired code. Ask for a new one"
 
 
-def request_password_reset(db: Session, id_number: str) -> None:
-    """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist."""
+def request_password_reset(db: Session, id_number: str, ip: str) -> None:
+    """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist:
+    the route runs it after its reply is sent, so the reply's timing can't either."""
     user = db.scalar(
         select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
     )
@@ -288,6 +319,8 @@ def request_password_reset(db: Session, id_number: str) -> None:
             user.reset_attempts = 0
         elif user.reset_attempts >= MAX_WRONG_CODES:
             return  # out of guesses: no new code (which would restart the lockout) until it ends
+    if _limit_code_emails(user.email, ip):
+        return
     code = new_code()
     user.reset_code_hash, user.reset_sent_at = _code_hash(user, f"reset:{code}"), now
     notification_service.email_without_account(
@@ -298,7 +331,7 @@ def request_password_reset(db: Session, id_number: str) -> None:
     db.commit()
 
 
-def reset_password(db: Session, id_number: str, code: str, new: str) -> None:
+def reset_password(db: Session, id_number: str, code: str, new: str, ip: str) -> None:
     """The emailed code sets a new password and ends every session. One message for every failure."""
     user = db.scalar(
         select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
@@ -310,10 +343,16 @@ def reset_password(db: Session, id_number: str, code: str, new: str) -> None:
     ):
         db.rollback()  # releases the row lock
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    # Shares sign-up's per-IP cap, so guessing across many accounts' codes is capped too; a right code is taken back.
+    guess = ("code-ip", ip)
+    if retry := rate_limit.hit(guess, rate_limit.WRONG_CODES_PER_IP_DAY, rate_limit.DAY_SECONDS):
+        db.rollback()
+        raise _too_many_codes(retry, "wrong codes")
     if not hmac.compare_digest(user.reset_code_hash, _code_hash(user, f"reset:{code}")):
         user.reset_attempts += 1
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
+    rate_limit.unhit(guess)
     # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
     user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
     db.commit()

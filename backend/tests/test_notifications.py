@@ -224,9 +224,9 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
 
     h = auth(client, db, "s@x.com")
     sid = me(client, h)["id"]
-    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.DELETION)
     client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
-    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.DELETION)
     client.post(f"/api/auth/deletion-requests/{sid}/approve", headers=coord)
     client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
     assert _titles(client, h) == [

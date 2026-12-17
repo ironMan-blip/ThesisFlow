@@ -60,6 +60,12 @@ class DeletionReasonIn(BaseModel):
         return v
 
 
+class DeletionRequestIn(DeletionReasonIn):
+    """The owner's own deletion request: their password too, so a stolen session can't ask for it alone."""
+
+    current_password: str = Field(max_length=1024)
+
+
 class UserCreate(BaseModel):
     # Run validators on defaults too, so faculty cannot skip initials by leaving them out.
     model_config = ConfigDict(validate_default=True)

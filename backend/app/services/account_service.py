@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.user import DELETION_DELAY, VERIFY_WINDOW, Role, User
 from app.services import (
-    group_service, notification_service, progress_service, thesis_service,
+    auth_service, group_service, notification_service, progress_service, thesis_service,
 )
 
 DELETED_BY_COORDINATOR = "Your ThesisFlow account was deleted"
@@ -40,11 +40,12 @@ def purge_lapsed_signups(db: Session, now: datetime | None = None) -> int:
     return len(users)
 
 
-def request_deletion(db: Session, user: User, reason: str) -> User:
+def request_deletion(db: Session, user: User, reason: str, password: str, ip: str) -> User:
     # Waits for the coordinator. The user can't take the request back; only the coordinator can reject or cancel it.
     locked = _locked(db, user.id)
     if locked is None:  # deleted after the token was checked
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account no longer exists")
+    auth_service.check_current_password(db, locked, password, ip)
     _check_deletable(db, locked)
     if locked.deletion_pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "This account's deletion is already requested")

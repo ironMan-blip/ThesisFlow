@@ -1,12 +1,12 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user, require_roles
 from app.models.user import Role, User
-from app.schemas.user import DeletionReasonIn, DeletionRequestOut, RestartRequestOut, UserOut
+from app.schemas.user import DeletionReasonIn, DeletionRequestIn, DeletionRequestOut, RestartRequestOut, UserOut
 from app.services import account_service, progress_service
 
 # Same /api/auth prefix as auth_controller, so existing URLs keep working.
@@ -15,8 +15,11 @@ coordinator = require_roles(Role.coordinator)
 
 
 @router.post("/me/deletion-request", response_model=UserOut)
-def request_deletion(data: DeletionReasonIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return account_service.request_deletion(db, user, data.reason)
+def request_deletion(
+    request: Request, data: DeletionRequestIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    ip = request.client.host if request.client else "unknown"
+    return account_service.request_deletion(db, user, data.reason, data.current_password, ip)
 
 
 @router.get("/deletion-requests", response_model=list[DeletionRequestOut], dependencies=[Depends(coordinator)])

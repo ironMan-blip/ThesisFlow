@@ -16,7 +16,7 @@ from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_acco
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
 from tests.conftest import CODE
-from tests.helpers import REASON, auth, run_deletions_due, student as make_student, supervised_student, upload
+from tests.helpers import DELETION, REASON, auth, run_deletions_due, student as make_student, supervised_student, upload
 
 
 def register(client, email=None, password="Password123", id_number="12345678", role="student", initials=None, full_name="A"):
@@ -245,18 +245,18 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     pdfs = list(tmp_path.rglob("*.pdf"))
     assert len(pdfs) == 1
 
-    assert client.post("/api/auth/me/deletion-request", headers=coord, json=REASON).status_code == 403
+    assert client.post("/api/auth/me/deletion-request", headers=coord, json=DELETION).status_code == 403
     assert client.post("/api/auth/me/deletion-request", headers=student).status_code == 422  # no reason
     r = client.post("/api/auth/me/deletion-request", headers=student, json={"reason": "  bye  "})
     assert r.status_code == 422 and r.json()["detail"].startswith("reason:")  # one word isn't a reason
     for hidden in ("​" * 25, "Leaving the course\x01\x01\x01"):  # invisible padding isn't a reason either
         assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": hidden}).status_code == 422
-    r = client.post("/api/auth/me/deletion-request", headers=student, json=REASON)
+    r = client.post("/api/auth/me/deletion-request", headers=student, json=DELETION)
     me = r.json()
     assert r.status_code == 200 and me["deletion_pending"] is True
     assert me["deletion_reason"] == REASON["reason"] and me["deletion_executes_at"] is None  # no clock until approved
     assert me["deletion_state"] == "requested"
-    assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 409
+    assert client.post("/api/auth/me/deletion-request", headers=student, json=DELETION).status_code == 409
 
     assert client.get("/api/auth/deletion-requests", headers=student).status_code == 403
     pending = client.get("/api/auth/deletion-requests", headers=coord).json()
@@ -287,7 +287,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
 def test_only_the_coordinator_cancels_a_deletion(client, db):
     student = auth(client, db, "s@b.com")
     coord = auth(client, db, "coord@b.com", Role.coordinator)
-    uid = client.post("/api/auth/me/deletion-request", headers=student, json=REASON).json()["id"]
+    uid = client.post("/api/auth/me/deletion-request", headers=student, json=DELETION).json()["id"]
     assert client.delete(f"/api/auth/deletion-requests/{uid}", headers=student).status_code == 403
     client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert client.delete(f"/api/auth/deletion-requests/{uid}", headers=student).status_code == 403  # approved: still only them
@@ -297,7 +297,7 @@ def test_only_the_coordinator_cancels_a_deletion(client, db):
     assert client.delete(f"/api/auth/deletion-requests/{uid}", headers=coord).status_code == 404
     assert run_deletions_due(db) == 0 and db.get(User, uid) is not None
     # The user may ask again.
-    assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=student, json=DELETION).status_code == 200
 
 
 def test_coordinator_lists_and_deletes_accounts_at_once(client, db, tmp_path, timelines):
@@ -326,7 +326,7 @@ def test_coordinator_lists_and_deletes_accounts_at_once(client, db, tmp_path, ti
     # A supervisor of an active thesis is kept; once the thesis is archived they can go.
     assert delete(by_email[supervisor_email]).status_code == 409
     # Even with the owner's own request waiting, the coordinator's delete runs at once: no 7 days.
-    assert client.post("/api/auth/me/deletion-request", headers=student, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=student, json=DELETION).status_code == 200
     assert delete(by_email["s@b.com"]).status_code == 204
     assert db.get(User, by_email["s@b.com"]) is None
     assert client.get("/api/auth/me", headers=student).status_code == 401
@@ -581,7 +581,7 @@ def test_deletion_request_for_a_vanished_account_is_a_401(client, db):
     db.delete(db.get(User, me_id := client.get("/api/auth/me", headers=h).json()["id"]))
     db.flush()
     with pytest.raises(HTTPException) as exc:
-        account_service.request_deletion(db, User(id=me_id), REASON["reason"])
+        account_service.request_deletion(db, User(id=me_id), REASON["reason"], "Password123", "testclient")
     assert exc.value.status_code == 401
 
 
@@ -618,11 +618,11 @@ def test_register_cant_replace_a_request_being_verified(tables):
             verifying.scalar(select(User).where(User.id == uid).with_for_update()).approved = True  # not committed yet
             signup.execute(text("SET lock_timeout = '300ms'"))
             with pytest.raises(OperationalError):  # waits for the verify instead of deleting the request
-                auth_service.register(signup, again)
+                auth_service.register(signup, again, "testclient")
             signup.rollback()
             verifying.commit()
             with pytest.raises(HTTPException) as exc:
-                auth_service.register(signup, again)
+                auth_service.register(signup, again, "testclient")
             assert exc.value.status_code == 409
             assert signup.get(User, uid).approved
     finally:
