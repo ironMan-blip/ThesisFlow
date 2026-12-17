@@ -100,7 +100,7 @@ export default function AccountsPage() {
                       <p className="truncate text-xs text-zinc-500 sm:hidden"><span className="tabular-nums">ID {a.id_number}</span> · {a.email}</p>
                       {a.deletion_pending && (
                         <span className="badge badge-xs badge-soft badge-warning mt-0.5 h-auto">
-                          {a.deletion_executes_at ? `deletes on ${when(a.deletion_executes_at)}` : "asked to be deleted"}
+                          {a.deletion_state === "approved" ? `deletes on ${when(a.deletion_executes_at)}` : "asked to be deleted"}
                         </span>
                       )}
                     </div>
