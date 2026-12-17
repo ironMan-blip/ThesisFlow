@@ -180,11 +180,13 @@ def _message(
 
 
 def email_without_account(
-    db: Session, email: str, name: str, subject: str, body: str | None = None, expires_at: datetime | None = None,
+    db: Session, email: str, subject: str, body: str | None = None, expires_at: datetime | None = None,
     replaces: str | None = None,
 ) -> None:
     """Queue an email for someone with no account to hold an alert: a sign-up's verification code, its rejection or
     expiry. Sent as soon as the caller commits. expires_at: a code's end; not sent by then, it is dropped.
+    No recipient name: a sign-up's name is whatever its sender typed, and it would show in the To line of a real
+    ThesisFlow email to someone else's address.
     replaces: a subject prefix; this address's unsent emails starting with it are dropped (a new code voids the old)."""
     if replaces:
         db.flush()  # a code queued earlier in this session must be found too
@@ -192,7 +194,7 @@ def email_without_account(
             EmailOutbox.notification_id.is_(None), EmailOutbox.sent_at.is_(None),
             EmailOutbox.to_email == email, EmailOutbox.subject.startswith(replaces, autoescape=True),
         ))
-    db.add(EmailOutbox(to_email=email, to_name=name[:200], subject=subject[:200], body=body, expires_at=expires_at))
+    db.add(EmailOutbox(to_email=email, subject=subject[:200], body=body, expires_at=expires_at))
     if on_queued is not None:
         event.listen(db, "after_commit", lambda _: on_queued(), once=True)
 

@@ -1,10 +1,16 @@
 """Daily caps that hold across sign-ups and accounts: emailed-code guesses, code emails, login buckets per device
 cookie, and the password a deletion request needs."""
+from fastapi.testclient import TestClient
+
 from app import rate_limit
 from app.config import settings
+from app.main import app
 from app.models.user import User
+from app.services import notification_service
+from tests.conftest import CODE
 from tests.helpers import DELETION, auth, me
 from tests.test_email_verification import register, verify
+from tests.test_notifications import fake_smtp
 
 
 def test_wrong_codes_are_capped_per_email_across_sign_ups(client, db, monkeypatch):
@@ -31,6 +37,38 @@ def test_a_right_code_is_not_counted(client, db, monkeypatch):
     assert verify(client).status_code == 200
     register(client, email="b@g.bracu.ac.bd", id_number="33333333")
     assert verify(client, code="000000", id_number="33333333").status_code == 400  # the one allowed wrong code
+
+
+def test_wrong_codes_from_elsewhere_leave_the_owners_tries(client, db, monkeypatch):
+    # Someone guessing at this email from another IP can't lock its owner out of verifying for a day.
+    monkeypatch.setattr(rate_limit, "WRONG_CODES_PER_EMAIL_DAY", 2)
+    register(client)
+    other = TestClient(app, client=("10.0.0.2", 50000))
+    assert [verify(other, code="000000").status_code for _ in range(3)] == [400, 400, 429]
+    assert verify(client).status_code == 200
+
+
+def test_fake_addresses_never_use_up_the_daily_code_caps(client, db, monkeypatch):
+    # .test codes sit in Mailpit, so guessing them guards nothing; in a demo they must not block real sign-ups.
+    monkeypatch.setattr(settings, "fake_mail_host", "mailpit")
+    monkeypatch.setattr(rate_limit, "WRONG_CODES_PER_IP_DAY", 1)
+    register(client, email="a@g.bracu.test")
+    assert [verify(client, code="000000").status_code for _ in range(2)] == [400, 400]
+    id_number = me(client, auth(client, db, "r@g.bracu.test"))["id_number"]
+    client.post("/api/auth/password-reset", json={"id_number": id_number})
+    wrong = {"id_number": id_number, "code": "000000", "new_password": "NewPassword456"}
+    assert [client.post("/api/auth/password-reset/confirm", json=wrong).status_code for _ in range(2)] == [400, 400]
+    register(client, email="b@g.bracu.ac.bd", id_number="33333333")
+    assert verify(client, code="000000", id_number="33333333").status_code == 400  # a real address's one wrong code
+    assert verify(client, code=CODE, id_number="33333333").status_code == 429
+
+
+def test_a_code_email_carries_no_name_from_the_sign_up(client, db, monkeypatch):
+    # The name is whatever the sender typed; it must not show in a real ThesisFlow email to someone else's address.
+    register(client, full_name="Visit evil site now")
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert [m["To"] for m in sent] == ["a@g.bracu.ac.bd"]
 
 
 def test_code_emails_to_real_addresses_are_capped_per_ip(client, db, monkeypatch):

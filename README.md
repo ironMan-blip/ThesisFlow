@@ -258,7 +258,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
   - `/api/auth/login`: 60 per IP, plus 10 failed tries per ID number from one IP and 100 across all IPs (so one password can't be guessed from many IPs). IPs the account logged in from before skip the all-IPs cap, so guessing can't lock the owner out of their usual devices. A browser that logged in to an account before (its `tf_device` cookie) gets its own 60 for that account only; logins to any other account still count against the IP.
   - `/api/auth/register`: 30 per IP.
   - `/api/auth/verify-email` (and `/resend`): 60 per IP, plus login's per-account limits on the password.
-  - Wrong emailed codes (sign-up and password reset): 100 a day per IP, and 20 a day per sign-up email across sign-ups, so registering again for fresh tries or guessing many emails at once doesn't add up.
+  - Wrong emailed codes (sign-up and password reset): 100 a day per IP, and 20 a day per sign-up email from one IP across sign-ups, so registering again for fresh tries or guessing many emails at once doesn't add up, and guesses from elsewhere can't lock the owner out. `.test` addresses (Mailpit) don't count.
   - Code emails (sign-up, resend, reset) to real addresses: 50 a day per IP, so nobody can use up the SMTP daily quota. `.test` addresses (Mailpit) don't count.
   - **Forgot password?** does its work after the reply is sent, so the reply's timing can't tell which IDs have accounts.
   - Review comments and replies: 20 per user (each one emails everyone on the thesis).

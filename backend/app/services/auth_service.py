@@ -43,7 +43,7 @@ def _send_code(db: Session, user: User, now: datetime) -> None:
     code = new_code()
     user.verification_code_hash, user.verification_sent_at = _code_hash(user, code), now
     notification_service.email_without_account(
-        db, user.email, user.full_name, f"{CODE_SUBJECT}: {code}",
+        db, user.email, f"{CODE_SUBJECT}: {code}",
         f"Your ThesisFlow verification code is {code}. Enter it on the sign-up page to activate your account. "
         f"It works until {notification_service.dhaka(user.request_expires_at)}.\n\n"
         "If you didn't sign up for ThesisFlow, ignore this email: without the code nobody can use your address.",
@@ -242,9 +242,10 @@ def verify_email(db: Session, id_number: str, password: str, code: str, ip: str)
     user, now = _unverified(db, id_number, password, ip)
     # Across sign-ups: a lapsed one can register again with fresh tries, and many emails can be guessed at at once.
     # Counted before checking, like login; a right code is taken back.
-    guesses = [
+    guesses = [] if notification_service.is_fake(user.email) else [
         (("code-ip", ip), rate_limit.WRONG_CODES_PER_IP_DAY),
-        (("code-email", user.email), rate_limit.WRONG_CODES_PER_EMAIL_DAY),
+        # Per IP too: someone guessing at this email from elsewhere must not use up the owner's own tries for a day.
+        (("code-email", user.email, ip), rate_limit.WRONG_CODES_PER_EMAIL_DAY),
     ]
     if retry := rate_limit.hit_all(guesses, rate_limit.DAY_SECONDS):
         raise _too_many_codes(retry, "wrong codes")
@@ -325,7 +326,7 @@ def request_password_reset(db: Session, id_number: str, ip: str) -> None:
     code = new_code()
     user.reset_code_hash, user.reset_sent_at = _code_hash(user, f"reset:{code}"), now
     notification_service.email_without_account(
-        db, user.email, user.full_name, f"{RESET_SUBJECT}: {code}",
+        db, user.email, f"{RESET_SUBJECT}: {code}",
         f"Your ThesisFlow password reset code is {code}. It works for {RESET_MINUTES} minutes.\n\n"
         "If you didn't ask to reset your password, ignore this email: your password stays the same.",
         expires_at=now + RESET_WINDOW, replaces=RESET_SUBJECT,
@@ -346,15 +347,16 @@ def reset_password(db: Session, id_number: str, code: str, new: str, ip: str) ->
         db.rollback()  # releases the row lock
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
     # Shares sign-up's per-IP cap, so guessing across many accounts' codes is capped too; a right code is taken back.
-    guess = ("code-ip", ip)
-    if retry := rate_limit.hit(guess, rate_limit.WRONG_CODES_PER_IP_DAY, rate_limit.DAY_SECONDS):
+    guesses = [] if notification_service.is_fake(user.email) else [(("code-ip", ip), rate_limit.WRONG_CODES_PER_IP_DAY)]
+    if retry := rate_limit.hit_all(guesses, rate_limit.DAY_SECONDS):
         db.rollback()
         raise _too_many_codes(retry, "wrong codes")
     if not hmac.compare_digest(user.reset_code_hash, _code_hash(user, f"reset:{code}")):
         user.reset_attempts += 1
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
-    rate_limit.unhit(guess)
+    for key, _ in guesses:
+        rate_limit.unhit(key)
     # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
     user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
     db.commit()

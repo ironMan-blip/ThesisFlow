@@ -64,7 +64,7 @@ def delete_account(db: Session, user_id: int, reason: str) -> None:
     _check_deletable(db, user)
     # No account left to hold an alert, so the email goes in the outbox on its own.
     notification_service.email_without_account(
-        db, user.email, user.full_name, DELETED_BY_COORDINATOR,
+        db, user.email, DELETED_BY_COORDINATOR,
         f"The coordinator deleted your ThesisFlow account.\n\nReason: {reason}",
     )
     _delete(db, user)

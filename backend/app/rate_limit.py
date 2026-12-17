@@ -32,6 +32,8 @@ COMMENTS_PER_USER = 20
 DAY_SECONDS = 24 * 60 * 60
 # Wrong emailed codes (sign-up and password reset), per IP and per sign-up email, a day. Each sign-up only gets 10
 # tries, but a lapsed one can register again with fresh tries, and many emails can be tried at once: these cap the total.
+# Fake .test addresses skip both: their codes sit in Mailpit, so there is nothing to guard, and guessing at them must
+# not use up the one shared IP's budget in a demo.
 WRONG_CODES_PER_IP_DAY = 100
 WRONG_CODES_PER_EMAIL_DAY = 20
 # Code emails (sign-up, resend, reset) to real addresses per IP a day, so nobody can use up the SMTP daily quota
