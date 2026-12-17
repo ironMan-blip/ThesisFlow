@@ -112,7 +112,7 @@ docker compose up --build                         # starts db, backend and front
 docker compose exec backend python -m app.seed    # optional: fills the dev DB with test data (see app/seed.py)
 ```
 
-The database lives in `~/.thesisflow/pgdata` on your Mac, not in a Docker volume, so it stays the same if you switch Docker engines (Docker Desktop, colima) or `docker context`. Run the stack in one engine at a time: two Postgres servers on one folder corrupt it. To start over, stop the stack and delete that folder.
+The database lives in `~/.thesisflow/pgdata` on your Mac, not in a Docker volume, so it stays the same if you switch Docker engines (Docker Desktop, colima) or `docker context`. Only one engine can run it at a time: while one runs it, the database in another engine refuses to start (it says so in `docker compose logs db`) and starts by itself within 30 s of the first one stopping. Opening Docker Desktop makes it the default `docker context`; `docker context use <name>` switches back. To start over, stop the stack and delete that folder.
 
 On start, the backend runs the database migrations (`alembic upgrade head`) and creates or updates the coordinator account.
 

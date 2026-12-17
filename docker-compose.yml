@@ -1,6 +1,8 @@
 services:
   db:
-    image: pgvector/pgvector:pg16
+    # Debian release pinned: its C library sets text sort order, and a data folder opened by an image on another release
+    # (plain pg16 moved from bookworm to trixie) gets a collation mismatch that can corrupt text indexes.
+    image: pgvector/pgvector:pg16-trixie
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
@@ -9,12 +11,27 @@ services:
     # No host port: avoids clashing with a local Postgres. Use `docker compose exec db psql -U thesisflow`.
     # Data lives in a folder on the Mac, not in a Docker volume: a volume lives inside one Docker engine's VM, so
     # switching engines (Docker Desktop, colima, a different `docker context`) would show a different, empty database.
-    # Outside the project folder so iCloud Desktop sync can never touch it. Run only one engine on it at a time.
+    # Outside the project folder so iCloud Desktop sync can never touch it.
     volumes:
       - ${HOME}/.thesisflow/pgdata:/var/lib/postgresql/data
+      - ${HOME}/.thesisflow:/thesisflow
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Two engines running Postgres on one folder corrupt it, and Postgres's own lock can't tell (it is PID 1 in both).
+    # So the healthcheck stamps engine.lock with this engine's VM boot ID every 2 s, and a different VM refuses to start
+    # while that stamp is under 30 s old. It retries (restart policy) and starts once the other engine has stopped.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        lock=/thesisflow/engine.lock
+        if [ -f "$$lock" ] && [ "$$(cat "$$lock")" != "$$(cat /proc/sys/kernel/random/boot_id)" ] \
+          && [ $$(( $$(date +%s) - $$(stat -c %Y "$$lock") )) -lt 30 ]; then
+          echo "Another Docker engine is running the ThesisFlow database (~/.thesisflow). Stop it there first." >&2
+          sleep 10; exit 1
+        fi
+        exec docker-entrypoint.sh postgres
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} && cat /proc/sys/kernel/random/boot_id > /thesisflow/engine.lock"]
       interval: 2s
       retries: 20
 
