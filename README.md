@@ -441,7 +441,7 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/auth/login` | anyone |
 | POST | `/api/auth/logout` (ends all of this person's sessions) | logged in |
 | GET | `/api/auth/me` | logged in |
-| POST | `/api/auth/me/deletion-request` (`{reason}`) | student, faculty |
+| POST | `/api/auth/me/deletion-request` (`{reason, current_password}`) | student, faculty |
 | GET | `/api/auth/accounts` (`?role=&id_prefix=` filters) | coordinator |
 | POST | `/api/auth/accounts/{id}/deletion` (`{reason}`: deletes at once, emails the owner) | coordinator |
 | GET / POST / DELETE | `/api/auth/deletion-requests[/{id}[/approve]]` (list, approve, reject or cancel) | coordinator |
