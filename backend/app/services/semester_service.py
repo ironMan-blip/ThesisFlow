@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
+
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.milestone import Phase
 from app.models.semester import Semester
+from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.semester import (
     BulkStepsUpdateIn,
@@ -71,7 +74,39 @@ def serialize_semester(
     )
 
 
+def _deadline_running(db: Session, phase: Phase, staying_only: bool = False) -> bool:
+    """Whether a group in this phase is held to a deadline whose grace hasn't ended. staying_only: only groups that
+    haven't submitted, the ones a rollover leaves in this phase (progress_service.next_semester)."""
+    now = datetime.now(timezone.utc)
+    theses = db.scalars(select(Thesis).where(Thesis.status == ThesisStatus.active, Thesis.phase == phase)).all()
+    return any(
+        s.closes_at is not None and now <= s.closes_at and progress_service.held_to(t, s.closes_at)
+        and not (staying_only and s.submitted_at)
+        for t, s in zip(theses, progress_service.thesis_standings(db, theses, now).values())
+    )
+
+
+def _require_closable(db: Session, step: StepKey, staying_only: bool = False) -> None:
+    # A closed phase refuses uploads, but a missed deadline still freezes the group: so no closing mid-deadline.
+    if step in ("P1", "P2", "P3") and _deadline_running(db, Phase(step), staying_only):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"A {step} deadline is still running, so {step} can't be closed until its grace period ends",
+        )
+
+
+def _locked_current(db: Session) -> Semester:
+    # Row lock: milestone_service.set_milestone takes it too, so a deadline can't be set while a phase is being closed.
+    semester = get_active_semester(db)
+    db.refresh(semester, with_for_update=True)
+    return semester
+
+
 def create_semester(db: Session, data: SemesterCreateIn) -> tuple[Semester, dict[str, int] | None]:
+    # Checked before the rollover, which commits: groups that submitted move on, the others keep their deadline.
+    for step in ("P1", "P2", "P3"):
+        if not getattr(data, STEP_TO_ATTR[step]):
+            _require_closable(db, step, staying_only=True)
     opens_at = data.registration_opens_at
     closes_at = data.registration_closes_at
 
@@ -107,8 +142,10 @@ def create_semester(db: Session, data: SemesterCreateIn) -> tuple[Semester, dict
 
 
 def set_step(db: Session, step: StepKey, is_open: bool) -> Semester:
-    semester = get_active_semester(db)
+    semester = _locked_current(db)
     attr = STEP_TO_ATTR[step]
+    if not is_open and getattr(semester, attr):
+        _require_closable(db, step)
     setattr(semester, attr, is_open)
     db.commit()
     db.refresh(semester)
@@ -116,9 +153,11 @@ def set_step(db: Session, step: StepKey, is_open: bool) -> Semester:
 
 
 def update_steps(db: Session, data: BulkStepsUpdateIn) -> Semester:
-    semester = get_active_semester(db)
+    semester = _locked_current(db)
     updates = data.model_dump(exclude_none=True)
     for step_key, val in updates.items():
+        if not val and getattr(semester, STEP_TO_ATTR[step_key]):
+            _require_closable(db, step_key)
         setattr(semester, STEP_TO_ATTR[step_key], val)  # type: ignore[index]
     db.commit()
     db.refresh(semester)

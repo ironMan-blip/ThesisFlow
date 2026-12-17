@@ -298,8 +298,32 @@ def test_codes_go_out_before_a_backlog_of_alerts(client, db, monkeypatch):
     monkeypatch.setattr(notification_service, "EMAIL_BATCH", 3)
     for i in range(3):
         notification_service.notify(db, [user], f"Alert {i}", "body")
-    notification_service.email_without_account(db, "new@x.com", "New", "Your code")
+    notification_service.email_without_account(db, "new@x.com", "Your code")
     db.commit()
     sent = fake_smtp(monkeypatch)
     notification_service.send_emails(db)
     assert [m["Subject"] for m in sent] == ["Your code", "Alert 0", "Alert 1"]
+
+
+def test_a_code_email_past_its_end_is_dropped_not_sent_late(client, db, monkeypatch):
+    # Servers down until the code expired: sending it then would only fail on the page.
+    now = datetime.now(timezone.utc)
+    notification_service.email_without_account(db, "old@x.com", "Old code", expires_at=now - timedelta(seconds=1))
+    notification_service.email_without_account(db, "new@x.com", "New code", expires_at=now + timedelta(minutes=5))
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert [m["Subject"] for m in sent] == ["New code"]
+    assert db.scalars(select(EmailOutbox)).all() == []
+
+
+def test_a_new_code_voids_the_unsent_old_one(client, db, monkeypatch):
+    # Servers down while the user asks again: only the code that still works goes out.
+    send = notification_service.email_without_account
+    send(db, "a@x.com", "Your code: 111111", replaces="Your code")
+    send(db, "b@x.com", "Your code: 222222", replaces="Your code")  # another address keeps its own
+    send(db, "a@x.com", "Your code: 333333", replaces="Your code")
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert sorted(m["Subject"] for m in sent) == ["Your code: 222222", "Your code: 333333"]

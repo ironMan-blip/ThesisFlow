@@ -94,8 +94,8 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute -bottom-40 -left-24 size-[24rem] rounded-full bg-teal-950/60 blur-3xl" aria-hidden="true" />
         <div className="relative"><Logo light /></div>
         <div className="relative max-w-md">
-          <h2 className="text-3xl font-semibold leading-tight text-white xl:text-4xl">Your thesis, from proposal to final phase.</h2>
-          <ul className="mt-8 space-y-4 text-sm text-teal-100/90">
+          <h2 className="text-3xl font-semibold leading-tight tracking-tight text-balance text-white xl:text-4xl">Your thesis, from proposal to final phase.</h2>
+          <ul className="mt-8 space-y-4 border-t border-white/10 pt-8 text-sm text-teal-100/90">
             {[
               "Upload proposal versions and keep every past draft.",
               "See P1, P2 and P3 deadlines with live countdowns.",
@@ -115,8 +115,8 @@ export default function LoginPage() {
         <div className="mb-8 flex justify-center lg:hidden"><Logo /></div>
         <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-7 lg:p-0 lg:shadow-none lg:ring-0">
           <div>
-            <h1 className="text-xl font-semibold lg:text-2xl">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
-            <p className="mt-1 text-sm text-zinc-600">
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 lg:text-2xl">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
+            <p className="mt-1.5 text-sm text-zinc-500">
               {registering ? "Register with your 8-digit university ID."
                 : verifying ? "Enter the code from your email, with the ID number and password you registered with."
                 : resetting ? "Enter your ID number and we email a code to your account's address. Then choose a new password."
@@ -183,7 +183,7 @@ export default function LoginPage() {
             <div className="flex items-center justify-between">
               <label htmlFor="password" className="text-xs">{resetting ? "New password" : "Password"}</label>
               <button type="button" onClick={() => setShowPassword((s) => !s)} aria-controls="password"
-                className="text-xs font-medium text-teal-700 hover:underline">
+                className="rounded text-xs font-medium text-teal-700 hover:underline focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none">
                 {showPassword ? "Hide" : "Show"}
               </button>
             </div>
@@ -207,7 +207,7 @@ export default function LoginPage() {
               {busy === "resend" ? "Sending…" : "Send a new code"}
             </button>
           )}
-          <p className="text-center text-sm text-zinc-600">
+          <p className="border-t border-zinc-200 pt-5 text-center text-sm text-zinc-500">
             {mode === "login" ? "New here?" : "Already have an account?"}{" "}
             <button type="button" onClick={() => switchMode()} className="font-medium text-teal-700 hover:underline">
               {mode === "login" ? "Register" : "Log in"}

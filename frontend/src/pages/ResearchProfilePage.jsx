@@ -56,28 +56,34 @@ export default function ResearchProfilePage() {
       {!profile ? (
         <Skeleton rows={2} row="h-24 rounded-xl" className="space-y-4" />
       ) : (
-        <form onSubmit={save} className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-xl space-y-5 p-6">
-          <h2 className="font-semibold">Your research</h2>
-          <label className="fieldset">
-            Topics you supervise
-            <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="machine learning, computer vision, nlp" className="input w-full" />
-            <span className="mt-1 block text-xs font-normal text-zinc-500">Separate with commas, up to {profile.max_interests}.</span>
-          </label>
-          <label className="fieldset">
-            OpenAlex author ID or ORCID iD
-            <input name="openalex_author" defaultValue={profile.openalex_author ?? ""} placeholder="A5023888391 or 0000-0002-1825-0097" className="input w-full" />
-            <span className="mt-1 block text-xs font-normal text-zinc-500">A link to your OpenAlex or ORCID page works too. Leave it empty to be matched on your topics only.</span>
-          </label>
-          <div className="space-y-1">
+        <form onSubmit={save} className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+            <h2 className="font-semibold text-zinc-900">Your research</h2>
             <p className="flex flex-wrap items-center gap-2 text-sm">
+              {profile.sync.status === "ok" && <span className="tabular-nums text-zinc-500">{profile.sync.papers} papers fetched {when(profile.sync.synced_at)}</span>}
               <span className={`badge badge-sm ${tone}`}>{label}</span>
-              {profile.sync.status === "ok" && <span className="tabular-nums text-zinc-600">{profile.sync.papers} papers fetched {when(profile.sync.synced_at)}</span>}
             </p>
-            {profile.sync.status === "failed" && (
-              <p className="break-words text-sm text-amber-800">{profile.sync.note}. It is tried again within hours{profile.sync.papers > 0 && `; the ${profile.sync.papers} papers fetched before are still used`}.</p>
-            )}
           </div>
-          <button disabled={busy === "save"} className="btn btn-primary w-full">{busy === "save" ? "Saving…" : "Save profile"}</button>
+          <div className="space-y-4 p-5">
+            {profile.sync.status === "failed" && (
+              <p className="alert alert-warning alert-soft break-words text-sm">{profile.sync.note}. It is tried again within hours{profile.sync.papers > 0 && `; the ${profile.sync.papers} papers fetched before are still used`}.</p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="fieldset min-w-0">
+                Topics you supervise
+                <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="machine learning, computer vision, nlp" className="input w-full" />
+                <span className="mt-1 block text-xs font-normal text-zinc-500">Separate with commas, up to {profile.max_interests}.</span>
+              </label>
+              <label className="fieldset min-w-0">
+                OpenAlex author ID or ORCID iD
+                <input name="openalex_author" defaultValue={profile.openalex_author ?? ""} placeholder="A5023888391 or 0000-0002-1825-0097" className="input w-full" />
+                <span className="mt-1 block text-xs font-normal text-zinc-500">A link to your OpenAlex or ORCID page works too. Leave it empty to be matched on your topics only.</span>
+              </label>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-base-300 bg-zinc-50/60 px-5 py-3">
+            <button disabled={busy === "save"} className="btn btn-primary">{busy === "save" ? "Saving…" : "Save profile"}</button>
+          </div>
         </form>
       )}
     </div>

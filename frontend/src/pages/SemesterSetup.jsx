@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { QUIET_DANGER, ConfirmDialog, Skeleton } from "../components/ui";
+import { QUIET_DANGER, ConfirmDialog, Icon, ICONS, Skeleton } from "../components/ui";
 import { when } from "../format";
 
 const DEFAULT_STEPS = [
@@ -107,15 +107,15 @@ export default function SemesterSetup({ action, onCreated, children }) {
         <Skeleton rows={3} row="h-28 rounded-xl" className="space-y-4" />
       ) : (
         <>
-          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 pb-5">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-xl font-semibold">{current.name}</h2>
+          <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-semibold text-zinc-900">{current.name}</h2>
                   <span className="badge badge-sm badge-soft badge-primary">Active semester</span>
                 </div>
                 {/* P1 registration dates are shown and edited in the P1 registration card below. */}
-                <p className="mt-1 text-sm text-zinc-500">Started {when(current.started_at)}</p>
+                <p className="mt-0.5 text-sm text-zinc-500">Started {when(current.started_at)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -137,14 +137,14 @@ export default function SemesterSetup({ action, onCreated, children }) {
               </div>
             </div>
 
-            <div className="mt-5">
-              <h3 className="text-sm font-medium text-zinc-700">Step controls</h3>
-              <ul className="mt-3 divide-y divide-zinc-100">
+            <div>
+              <h3 className="border-b border-base-300 bg-zinc-50/60 px-5 py-2 text-xs font-medium text-zinc-500">Step controls</h3>
+              <ul className="grid gap-px bg-base-300 md:grid-cols-2">
                 {current.steps.map((step) => (
-                  <li key={step.key} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                  <li key={step.key} className="flex items-center justify-between gap-4 bg-base-100 px-5 py-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-zinc-900">{step.label}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-zinc-900">{step.label}</span>
                         <span
                           className={`badge badge-sm ${
                             step.is_open
@@ -155,13 +155,13 @@ export default function SemesterSetup({ action, onCreated, children }) {
                           {step.is_open ? "Open" : "Closed"}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-sm text-zinc-500">{step.description}</p>
+                      <p className="mt-0.5 text-xs text-zinc-500">{step.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => toggleStep(step)}
                       disabled={busy === `step-${step.key}`}
-                      className={`btn btn-sm ${step.is_open ? "" : "btn-primary"}`}
+                      className={`btn btn-sm w-24 shrink-0 ${step.is_open ? "" : "btn-primary"}`}
                     >
                       {busy === `step-${step.key}`
                         ? "Saving…"
@@ -177,15 +177,16 @@ export default function SemesterSetup({ action, onCreated, children }) {
 
           {children}
 
-          <form onSubmit={handleCreateSubmit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
-            <div>
-              <h2 className="text-lg font-semibold">Create new semester</h2>
-              <p className="mt-1 text-sm text-zinc-600">
+          <form onSubmit={handleCreateSubmit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
+            <div className="border-b border-base-300 px-5 py-4">
+              <h2 className="font-semibold text-zinc-900">Create new semester</h2>
+              <p className="mt-0.5 text-sm text-zinc-500">
                 Start a new semester term and configure which steps open immediately.
               </p>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-5 p-5">
+            <div className="grid gap-4 md:grid-cols-3">
               <label className="fieldset">
                 Semester name
                 <input
@@ -206,13 +207,13 @@ export default function SemesterSetup({ action, onCreated, children }) {
               </label>
             </div>
 
-            <div>
-              <span className="text-xs">Initial open steps</span>
-              <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
+            <fieldset>
+              <legend className="text-xs">Initial open steps</legend>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
                 {DEFAULT_STEPS.map((s) => (
                   <label
                     key={s.key}
-                    className="flex items-center gap-2.5 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-800 ring-1 ring-zinc-200/70 ring-inset"
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-800 ring-1 ring-zinc-200/70 ring-inset transition hover:bg-zinc-100/70"
                   >
                     <input
                       type="checkbox"
@@ -224,16 +225,20 @@ export default function SemesterSetup({ action, onCreated, children }) {
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
-            <p className="rounded-lg bg-amber-50/70 px-3.5 py-3 text-sm text-amber-950 ring-1 ring-amber-600/20 ring-inset">
-              <span className="font-medium">Active groups from the previous semester move on</span>
-              <span className="block text-xs text-amber-800">
-                Moves submitted groups to their next phase and freezes groups that missed a closed deadline. Deadlines are kept: groups still working to an open deadline carry on with it.
+            <p className="flex gap-2.5 rounded-lg bg-amber-50/70 px-3.5 py-3 text-sm text-amber-950 ring-1 ring-amber-600/20 ring-inset">
+              <Icon className="mt-px size-4 text-amber-700">{ICONS.alert}</Icon>
+              <span>
+                <span className="font-medium">Active groups from the previous semester move on</span>
+                <span className="block text-xs text-amber-800">
+                  Moves submitted groups to their next phase and freezes groups that missed a closed deadline. Deadlines are kept: groups still working to an open deadline carry on with it.
+                </span>
               </span>
             </p>
+            </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2 border-t border-base-300 bg-zinc-50/60 px-5 py-3">
               <button disabled={busy === "create"} className="btn btn-primary">
                 {busy === "create" ? "Creating…" : "Create semester"}
               </button>
@@ -242,12 +247,12 @@ export default function SemesterSetup({ action, onCreated, children }) {
 
           {history.length > 1 && (
             <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
-              <div className="border-b border-zinc-200 px-6 py-4">
-                <h2 className="font-semibold">Previous semesters</h2>
+              <div className="border-b border-base-300 px-5 py-4">
+                <h2 className="font-semibold text-zinc-900">Previous semesters</h2>
               </div>
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {history.slice(1).map((sem) => (
-                  <li key={sem.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 text-sm">
+                  <li key={sem.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
                     <span className="font-medium text-zinc-800">{sem.name}</span>
                     <span className="text-zinc-500">Started {when(sem.started_at)}</span>
                   </li>

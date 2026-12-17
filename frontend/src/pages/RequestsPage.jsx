@@ -7,9 +7,9 @@ import { useAction } from "../useAction";
 
 // Coordinator inbox of account requests (deletions, restarts); the pages exported below configure it.
 // person(r): who asked (the row itself for account requests); details(r): extra content under the person.
-// executesAt(r): for deletions only. Null means waiting for approval (approve or reject); a date means approved, so
-// it runs by itself then and the coordinator can only cancel it.
-function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details, executesAt }) {
+// approved(r): for deletions only, from the API's deletion_state. An approved deletion runs by itself on its date, so
+// the coordinator can only cancel it; otherwise they approve or reject.
+function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details, isApproved }) {
   const [requests, setRequests] = useState(null);
   const { user, refreshInbox } = useOutletContext();
   const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the request id being decided
@@ -22,7 +22,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
     run(r.id, async () => {
       await api(`${path}/${r.id}${approve ? "/approve" : ""}`, { method: approve ? "POST" : "DELETE" });
       // An approved deletion stays listed (it can still be cancelled), so reload instead of dropping the row.
-      if (approve && executesAt) setRequests(await api(path));
+      if (approve && isApproved) setRequests(await api(path));
       else setRequests((rs) => rs.filter((x) => x.id !== r.id));
       refreshInbox();
       return `${person(r).full_name} ${approve ? approved : rejected}.`;
@@ -41,22 +41,26 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
           <EmptyState icon={ICONS.check} title="You're all caught up">No pending requests right now. New ones appear here automatically.</EmptyState>
         ) : (
           <>
-            <p className="border-b border-zinc-200 px-4 py-3 text-sm font-medium tabular-nums text-zinc-700 sm:px-6">
-              {requests.length} pending {requests.length === 1 ? "request" : "requests"}
-            </p>
-            <ul className="divide-y divide-zinc-100">
+            <div className="flex items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+              <h2 className="font-semibold tabular-nums text-zinc-900">
+                {requests.length} pending {requests.length === 1 ? "request" : "requests"}
+              </h2>
+            </div>
+            <ul className="divide-y divide-base-300">
               {requests.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-                  <div className="min-w-0 space-y-3">
+                <li key={r.id} className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1 space-y-3">
                     <Person user={person(r)} showRole> · requested {when(r[dateField])}</Person>
                     {details?.(r, setError)}
                   </div>
-                  {executesAt?.(r) ? (
-                    <button onClick={() => decide(r, false)} disabled={busy === r.id} className="btn btn-sm">
+                  {isApproved?.(r) ? (
+                    <button onClick={() => decide(r, false)} disabled={busy === r.id} className="btn btn-sm shrink-0 self-start">
                       {busy === r.id ? "Saving…" : "Cancel deletion"}
                     </button>
                   ) : (
-                    <DecideButtons busy={busy === r.id} onReject={() => decide(r, false)} onApprove={() => decide(r, true)} />
+                    <div className="shrink-0 self-start">
+                      <DecideButtons busy={busy === r.id} onReject={() => decide(r, false)} onApprove={() => decide(r, true)} />
+                    </div>
                   )}
                 </li>
               ))}
@@ -69,13 +73,13 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
 }
 
 // When an approved delete runs, and why the owner asked.
-function ScheduledDelete({ executesAt, reason }) {
+function ScheduledDelete({ approved, executesAt, reason }) {
   return (
-    <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-600/20 ring-inset">
-      <p className="font-medium">
-        {executesAt ? `Approved: deletes on ${when(executesAt)}` : "Waiting for your decision"}
-      </p>
-      <p className="mt-1 whitespace-pre-line break-words text-amber-800">{reason}</p>
+    <div className="max-w-2xl rounded-lg bg-zinc-50 px-3.5 py-3 text-sm ring-1 ring-zinc-200/70 sm:ml-13">
+      <span className={`badge badge-sm badge-soft ${approved ? "badge-error" : "badge-warning"}`}>
+        {approved ? `Approved: deletes on ${when(executesAt)}` : "Waiting for your decision"}
+      </span>
+      <p className="mt-2 whitespace-pre-line wrap-anywhere text-zinc-700">{reason}</p>
     </div>
   );
 }
@@ -94,9 +98,9 @@ export const DeletionRequestsPage = () => (
     approved="will be deleted after the waiting period"
     rejected="keeps their account"
     dateField="deletion_requested_at"
-    executesAt={(r) => r.deletion_executes_at}
+    isApproved={(r) => r.deletion_state === "approved"}
     details={(r) => (
-      <ScheduledDelete executesAt={r.deletion_executes_at} reason={r.deletion_reason} />
+      <ScheduledDelete approved={r.deletion_state === "approved"} executesAt={r.deletion_executes_at} reason={r.deletion_reason} />
     )}
   />
 );

@@ -8,6 +8,7 @@ from app.config import settings
 from app.models.milestone import Phase
 from app.models.proposal import ProposalSection, ReviewStatus
 from app.models.thesis import TITLE_CHANGE_WINDOW
+from app.text import plain
 
 MAX_ABSTRACT_CHARS = 5000
 MAX_FEEDBACK_CHARS = 2000
@@ -42,7 +43,7 @@ DECISION_LABELS = {
 
 
 def _feedback_text(v: str) -> str:
-    v = v.replace("\r\n", "\n").strip()
+    v = plain(v.replace("\r\n", "\n")).strip()
     # strip() keeps zero-width and control characters, so "​" alone would post a blank-looking comment.
     if not any(c.isprintable() and not c.isspace() for c in v):
         raise ValueError("can't be empty")

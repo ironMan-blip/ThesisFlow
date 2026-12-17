@@ -15,6 +15,7 @@ from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleCh
 from app.models.user import Role, User
 from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
 from app.services import notification_service, progress_service, semester_service, thesis_service
+from app.text import plain
 
 # Each new version is a stored PDF and versions are never deleted (SRS F11), so without a cap one student could fill the disk.
 MAX_VERSIONS_PER_PHASE = 20
@@ -75,7 +76,7 @@ def get_mine(db: Session, user: User) -> ProposalOut:
 
 def _clean(title: str, abstract: str) -> tuple[str, str]:
     # Browsers send form uploads with CRLF but JSON (title change) with LF; one form, so the exact-match check holds.
-    title, abstract = (s.replace("\r\n", "\n").replace("\r", "\n").strip() for s in (title, abstract))
+    title, abstract = (plain(s.replace("\r\n", "\n").replace("\r", "\n")).strip() for s in (title, abstract))
     if not title or len(title) > 255:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Title must be 1 to 255 characters")
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
@@ -213,7 +214,8 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             db.flush()
         gm = progress_service.group_milestone(db, user, create=True)
         last = db.scalar(select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == proposal.id))
-        name = Path(file.filename or "").name[:255]
+        # Some browsers send the full Windows path ("C:\Users\me\p.pdf"): keep only its last part, like expense receipts.
+        name = Path((file.filename or "").replace("\\", "/")).name[:255]
         # Every upload is a new version (SRS F11), even an identical file. Counted again under the thesis lock,
         # so parallel uploads can't both slip under the cap.
         _check_version_cap(db, user)

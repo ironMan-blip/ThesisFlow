@@ -61,3 +61,34 @@ def test_closing_steps_blocks_student_actions(client, db, timelines):
     # Re-open group formation -> creating a group succeeds
     assert client.patch("/api/semesters/current/steps/form_group", headers=coord, json={"is_open": True}).status_code == 200
     assert client.post("/api/groups/mine", headers=s1, json={"name": "Allowed Team"}).status_code == 201
+
+def test_a_phase_cant_close_while_its_deadline_runs(client, db, timelines):
+    # A closed phase refuses uploads, but a missed deadline still freezes the group, so closing must wait.
+    from tests.helpers import supervised_student, upload
+
+    coord = auth(client, db, "c@x.com", Role.coordinator)
+    s, _ = supervised_student(client, db, "s@x.com")
+    res = client.patch("/api/semesters/current/steps/P1", headers=coord, json={"is_open": False})
+    assert res.status_code == 409 and "P1 deadline is still running" in res.json()["detail"]
+    res = client.patch("/api/semesters/current/steps", headers=coord, json={"P1": False})
+    assert res.status_code == 409
+    assert upload(client, s).status_code == 201  # still open
+    # No group in P2: it closes, and then takes no deadline until it is opened again.
+    assert client.patch("/api/semesters/current/steps/P2", headers=coord, json={"is_open": False}).status_code == 200
+    semester_id = client.get("/api/milestones", headers=coord).json()["current_semester_id"]
+    body = {"due_local": "2099-01-01T23:59", "grace_days": 0, "penalty_per_day": 0, "semester_id": semester_id}
+    res = client.put("/api/milestones/P2", headers=coord, json=body)
+    assert res.status_code == 409 and "P2 is closed" in res.json()["detail"]
+    assert client.patch("/api/semesters/current/steps/P2", headers=coord, json={"is_open": True}).status_code == 200
+    assert client.put("/api/milestones/P2", headers=coord, json=body).status_code == 200
+
+
+def test_a_new_semester_cant_start_with_a_running_phase_closed(client, db, timelines):
+    # Checked before the rollover: a group that hasn't submitted keeps its running deadline into the new semester.
+    from tests.helpers import supervised_student
+
+    coord = auth(client, db, "c@x.com", Role.coordinator)
+    supervised_student(client, db, "s@x.com")
+    res = client.post("/api/semesters", headers=coord, json={"name": "Spring 2027", "p1_open": False})
+    assert res.status_code == 409 and "P1 deadline is still running" in res.json()["detail"]
+    assert client.post("/api/semesters", headers=coord, json={"name": "Spring 2027", "p2_open": False}).status_code == 201

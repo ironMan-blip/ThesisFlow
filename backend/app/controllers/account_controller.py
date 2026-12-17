@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, require_roles
 from app.models.user import Role, User
+from app.security import client_ip
 from app.schemas.user import DeletionReasonIn, DeletionRequestIn, DeletionRequestOut, RestartRequestOut, UserOut
 from app.services import account_service, progress_service
 
@@ -18,8 +19,7 @@ coordinator = require_roles(Role.coordinator)
 def request_deletion(
     request: Request, data: DeletionRequestIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    ip = request.client.host if request.client else "unknown"
-    return account_service.request_deletion(db, user, data.reason, data.current_password, ip)
+    return account_service.request_deletion(db, user, data.reason, data.current_password, client_ip(request))
 
 
 @router.get("/deletion-requests", response_model=list[DeletionRequestOut], dependencies=[Depends(coordinator)])

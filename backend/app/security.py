@@ -37,6 +37,10 @@ SESSION_COOKIE = "tf_session"
 CSRF_HEADER = "X-ThesisFlow"
 
 
+def client_ip(request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 def request_token(request) -> str | None:
     """The access token: a Bearer header (API clients, Swagger, tests) wins over the session cookie (the browser)."""
     auth = request.headers.get("authorization", "")

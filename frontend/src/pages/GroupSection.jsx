@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
-import { Alerts, ConfirmDialog, DecideButtons, Icon, ICONS, Person, Skeleton } from "../components/ui";
+import { Alerts, ConfirmDialog, DecideButtons, Icon, ICONS, Person, QUIET_DANGER, Skeleton } from "../components/ui";
 import { when } from "../format";
 import { useAction } from "../useAction";
 
@@ -42,8 +42,9 @@ export default function GroupSection({ onChange }) {
   return (
     <div className="space-y-8">
       {state && (
-        <p className="text-sm text-zinc-600">
-          A thesis group has {state.min_members} to {state.max_members} students. Invitations expire after {state.invite_days} days.
+        <p className="flex items-start gap-2 text-sm text-zinc-500">
+          <Icon className="mt-0.5 size-4 text-zinc-400">{ICONS.info}</Icon>
+          <span>A thesis group has {state.min_members} to {state.max_members} students. Invitations expire after {state.invite_days} days.</span>
         </p>
       )}
 
@@ -54,15 +55,15 @@ export default function GroupSection({ onChange }) {
       ) : (
         <>
           {state.received_invitations.length > 0 && (
-            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
-              <p className="border-b border-zinc-200 px-4 py-3 text-sm font-medium tabular-nums text-zinc-700 sm:px-6">
+            <section className="card bg-base-100 shadow-xs ring-1 ring-teal-600/30 overflow-hidden">
+              <h2 className="border-b border-base-300 px-5 py-4 font-semibold tabular-nums text-zinc-900">
                 {state.received_invitations.length} {state.received_invitations.length === 1 ? "invitation" : "invitations"}
-              </p>
-              <ul className="divide-y divide-zinc-100">
+              </h2>
+              <ul className="divide-y divide-base-300">
                 {state.received_invitations.map((i) => (
-                  <li key={i.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                  <li key={i.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
                     <div className="min-w-0">
-                      <p className="font-medium">{i.group_name} <span className="badge badge-sm badge-soft font-normal">{i.member_count} members</span></p>
+                      <p className="flex flex-wrap items-center gap-2 font-medium text-zinc-900">{i.group_name} <span className="badge badge-sm badge-soft font-normal tabular-nums">{i.member_count} members</span></p>
                       <p className="mt-0.5 text-sm text-zinc-500">
                         {i.invited_by ? `Invited by ${i.invited_by.full_name}` : "Invited"} · expires {when(i.expires_at)}
                       </p>
@@ -80,53 +81,55 @@ export default function GroupSection({ onChange }) {
           )}
 
           {state.can_create && (
-            <form onSubmit={create} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
-              <h2 className="font-semibold">Create a group</h2>
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="fieldset min-w-56 flex-1">
+            <form onSubmit={create} className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
+              <div className="border-b border-base-300 px-5 py-4">
+                <h2 className="font-semibold text-zinc-900">Create a group</h2>
+                <p className="mt-0.5 text-sm text-zinc-500">
+                  You become the leader. You can also wait for an invitation, or <Link to="/teammates" className="font-medium text-teal-700 hover:underline">find teammates</Link> first.
+                </p>
+              </div>
+              <div className="grid items-end gap-3 p-5 sm:grid-cols-[1fr_auto]">
+                <label className="fieldset">
                   Group name
                   <input name="name" required maxLength={60} placeholder="e.g. Team Nova" className="input w-full" />
                 </label>
                 <button disabled={busy === "create"} className="btn btn-primary">{busy === "create" ? "Creating…" : "Create group"}</button>
               </div>
-              <p className="text-sm text-zinc-500">
-                You become the leader. You can also wait for an invitation, or <Link to="/teammates" className="font-medium text-teal-700 hover:underline">find teammates</Link> first.
-              </p>
             </form>
           )}
 
           {g && (
-            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-semibold">{g.name}</h2>
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <h2 className="font-semibold text-zinc-900 wrap-anywhere">{g.name}</h2>
                   <span className={`badge badge-sm ${g.is_ready ? "badge-soft badge-primary" : "badge-soft badge-warning"}`}>
                     {g.is_ready ? "Ready" : `Needs ${g.members_needed} more`}
                   </span>
                   <span className="badge badge-sm badge-soft tabular-nums">{g.members.length}/{state.max_members} members</span>
                 </div>
                 <div className="flex gap-2">
-                  {state.can_invite && <Link to="/teammates" className="btn btn-primary btn-sm">Invite students</Link>}
                   {state.can_leave && (
-                    <button onClick={() => setLeaving(true)} disabled={busy === "leave"} className="btn btn-ghost text-error btn-sm">Leave group</button>
+                    <button onClick={() => setLeaving(true)} disabled={busy === "leave"} className={QUIET_DANGER}>Leave group</button>
                   )}
+                  {state.can_invite && <Link to="/teammates" className="btn btn-primary btn-sm">Invite students</Link>}
                 </div>
               </div>
 
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {g.members.map((m) => (
-                  <li key={m.id} className="py-3">
+                  <li key={m.id} className="px-5 py-3">
                     <Person user={m}>{g.leader?.id === m.id && <> · <span className="font-medium text-teal-700">Leader</span></>}</Person>
                   </li>
                 ))}
               </ul>
 
               {state.sent_invitations.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-medium text-zinc-700">Waiting for an answer</h3>
-                  <ul className="mt-2 divide-y divide-zinc-100">
+                <div className="border-t border-base-300">
+                  <h3 className="bg-zinc-50/60 px-5 py-2.5 text-xs font-medium text-zinc-500">Waiting for an answer</h3>
+                  <ul className="divide-y divide-base-300 border-t border-base-300">
                     {state.sent_invitations.map((i) => (
-                      <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                         <Person user={i.invitee}> · expires {when(i.expires_at)}</Person>
                         {state.is_leader && (
                           <button onClick={() => act(`cancel-${i.id}`, `/groups/mine/invitations/${i.id}`, { method: "DELETE" }, "Invitation cancelled.")}
@@ -137,11 +140,15 @@ export default function GroupSection({ onChange }) {
                   </ul>
                 </div>
               )}
-              {state.locked && (
-                <p className="text-sm text-zinc-500">Your group is registered for P1, so nobody can join or leave it now.</p>
-              )}
-              {!state.can_invite && state.is_leader && !state.locked && (
-                <p className="alert alert-success alert-soft"><Icon className="mt-px size-4">{ICONS.check}</Icon><span>Your group is full, counting invitations still waiting.</span></p>
+              {(state.locked || (!state.can_invite && state.is_leader)) && (
+                <div className="border-t border-base-300 px-5 py-4">
+                  {state.locked && (
+                    <p className="flex items-start gap-2 text-sm text-zinc-500"><Icon className="mt-0.5 size-4 text-zinc-400">{ICONS.info}</Icon><span>Your group is registered for P1, so nobody can join or leave it now.</span></p>
+                  )}
+                  {!state.can_invite && state.is_leader && !state.locked && (
+                    <p className="alert alert-success alert-soft"><Icon className="mt-px size-4">{ICONS.check}</Icon><span>Your group is full, counting invitations still waiting.</span></p>
+                  )}
+                </div>
               )}
             </section>
           )}

@@ -34,19 +34,20 @@ export function Review({ v, board, run, busy, reload }) {
   });
 
   return (
-    <div className="mt-3 space-y-3 rounded-lg bg-zinc-50 p-4 text-sm ring-1 ring-zinc-200/70 ring-inset">
+    <div className="mt-4 space-y-4 text-sm">
       {v.review_note && (
-        <p className="whitespace-pre-line break-words">
-          <span className="font-medium">Supervisor's note</span>
-          {v.reviewed_at && <span className="text-zinc-500"> · {when(v.reviewed_at)}</span>}
-          <br />{v.review_note}
-        </p>
+        <div className="rounded-lg bg-zinc-50 px-4 py-3 ring-1 ring-zinc-200/70 ring-inset">
+          <p className="text-xs font-medium text-zinc-500">
+            Supervisor's note{v.reviewed_at && <span className="font-normal"> · {when(v.reviewed_at)}</span>}
+          </p>
+          <p className="mt-1 whitespace-pre-line break-words text-zinc-800">{v.review_note}</p>
+        </div>
       )}
 
       {v.threads.map((t) => (
-        <div key={t.id} className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-zinc-200">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        <div key={t.id} className={`overflow-hidden rounded-lg ring-1 ring-zinc-200 ${t.resolved ? "bg-zinc-50/60" : "bg-white"}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="badge badge-sm badge-soft badge-primary">{t.section_label}</span>
               {t.resolved && <span className="badge badge-sm badge-soft">Resolved</span>}
             </div>
@@ -54,46 +55,78 @@ export function Review({ v, board, run, busy, reload }) {
               <button onClick={() => resolve(t)} disabled={busy === `resolve-${t.id}`} className="btn btn-ghost btn-xs">Resolve</button>
             )}
           </div>
-          <ul className="space-y-2">
+          <ul className="space-y-4 px-4 py-3.5">
             {t.comments.map((c) => (
-              <li key={c.id} className={c.author_is_student ? "border-l-2 border-teal-300 pl-3" : "border-l-2 border-zinc-300 pl-3"}>
-                <p className="text-xs text-zinc-500">{c.author_name ?? "Account deleted"} · {when(c.created_at)}</p>
-                <p className="whitespace-pre-line break-words">{c.body}</p>
+              <li key={c.id} className="flex gap-3">
+                {/* Students in teal, reviewers in grey, so the back-and-forth reads at a glance. */}
+                <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold uppercase ring-1 ${
+                  c.author_is_student ? "bg-teal-50 text-teal-800 ring-teal-700/10" : "bg-zinc-100 text-zinc-600 ring-zinc-900/5"
+                }`}>
+                  {(c.author_name ?? "?").charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-zinc-500">
+                    <span className="font-medium text-zinc-900">{c.author_name ?? "Account deleted"}</span> · {when(c.created_at)}
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-line break-words text-zinc-700">{c.body}</p>
+                </div>
               </li>
             ))}
           </ul>
           {t.can_reply && (
-            <form onSubmit={send(`reply-${t.id}`, `/proposals/threads/${t.id}/comments`, "POST", "Reply sent.")} className="flex gap-2">
-              <input name="body" required maxLength={maxChars} placeholder="Reply" aria-label="Reply" className="input input-sm w-full" />
+            <form onSubmit={send(`reply-${t.id}`, `/proposals/threads/${t.id}/comments`, "POST", "Reply sent.")}
+              className="flex gap-2 border-t border-zinc-200 px-4 py-3">
+              <input name="body" required maxLength={maxChars} placeholder="Reply" aria-label="Reply" className="input input-sm min-w-0 flex-1" />
               <button disabled={busy === `reply-${t.id}`} className="btn btn-sm">Reply</button>
             </form>
           )}
         </div>
       ))}
 
-      {v.can_comment && (
-        <form onSubmit={send(`thread-${v.id}`, `/proposals/versions/${v.id}/threads`, "POST", "Comment added.")} className="space-y-2">
-          {/* Wraps like the decision row below, so the comment box keeps its width on a phone. */}
-          <div className="flex flex-wrap gap-2">
-            <select name="section" aria-label="Section" className="select select-sm w-44 shrink-0">
-              {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <input name="body" required maxLength={maxChars} placeholder="Comment on this section" aria-label="Comment"
-              className="input input-sm min-w-48 flex-1" />
-            <button disabled={busy === `thread-${v.id}`} className="btn btn-sm">Comment</button>
-          </div>
-        </form>
-      )}
+      {(v.can_comment || v.can_decide) && (
+        <div className={`grid gap-4 ${v.can_comment && v.can_decide ? "lg:grid-cols-2" : ""}`}>
+          {v.can_comment && (
+            <form onSubmit={send(`thread-${v.id}`, `/proposals/versions/${v.id}/threads`, "POST", "Comment added.")}
+              className="flex flex-col gap-3 rounded-lg bg-zinc-50 p-4 ring-1 ring-zinc-200/70 ring-inset">
+              <div>
+                <h3 className="font-semibold text-zinc-900">Add a comment</h3>
+                <p className="mt-0.5 text-xs text-zinc-500">Pick the section it is about; the group can reply.</p>
+              </div>
+              <label className="fieldset py-0">
+                Section
+                <select name="section" aria-label="Section" className="select select-sm w-full">
+                  {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
+              <textarea name="body" required maxLength={maxChars} rows={3} placeholder="Comment on this section" aria-label="Comment"
+                className="textarea textarea-sm w-full resize-y" />
+              <div className="mt-auto flex justify-end">
+                <button disabled={busy === `thread-${v.id}`} className="btn btn-sm">Comment</button>
+              </div>
+            </form>
+          )}
 
-      {v.can_decide && (
-        <form onSubmit={send(`review-${v.id}`, `/proposals/versions/${v.id}/review`, "PUT", "Decision saved.")} className="flex flex-wrap gap-2 border-t border-zinc-200 pt-3">
-          <select name="status" aria-label="Decision" className="select select-sm w-44 shrink-0">
-            {decisions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <input name="note" maxLength={maxChars} placeholder="Note (needed to ask for changes or reject)" aria-label="Decision note"
-            className="input input-sm min-w-48 flex-1" />
-          <button disabled={busy === `review-${v.id}`} className="btn btn-primary btn-sm">Save decision</button>
-        </form>
+          {v.can_decide && (
+            <form onSubmit={send(`review-${v.id}`, `/proposals/versions/${v.id}/review`, "PUT", "Decision saved.")}
+              className="flex flex-col gap-3 rounded-lg bg-teal-50/50 p-4 ring-1 ring-teal-700/15 ring-inset">
+              <div>
+                <h3 className="font-semibold text-zinc-900">Your decision</h3>
+                <p className="mt-0.5 text-xs text-zinc-500">Final for this version; a new upload starts a new review.</p>
+              </div>
+              <label className="fieldset py-0">
+                Decision
+                <select name="status" aria-label="Decision" className="select select-sm w-full">
+                  {decisions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
+              <textarea name="note" maxLength={maxChars} rows={3} placeholder="Note (needed to ask for changes or reject)" aria-label="Decision note"
+                className="textarea textarea-sm w-full resize-y" />
+              <div className="mt-auto flex justify-end">
+                <button disabled={busy === `review-${v.id}`} className="btn btn-primary btn-sm">Save decision</button>
+              </div>
+            </form>
+          )}
+        </div>
       )}
     </div>
   );

@@ -55,7 +55,7 @@ export const TOOLS = {
     icon: <><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></>,
   },
   deletion_requests: {
-    to: "/deletion-requests", title: "Deletion requests", text: "Account deletion requests with reasons: approve, reject, or cancel within 7 days.",
+    to: "/deletion-requests", title: "Deletion requests", text: "Account deletion requests with reasons: approve or reject, or cancel an approved one before it runs.",
     icon: <><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M16 10l5 5M21 10l-5 5" /></>,
   },
   restart_requests: {
@@ -71,3 +71,19 @@ export const TOOLS = {
     icon: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   },
 };
+
+// How the sidebar and dashboard group the tools a user has. "account" sits in the sidebar footer instead;
+// a tool listed in no section shows under "More", so a new tool never goes missing.
+const SECTIONS = [
+  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "meetings", "expenses"]],
+  ["Team and research", ["teammates", "suggestions", "research_profile", "novelty"]],
+  ["Administration", ["accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget"]],
+];
+
+export function sectionsFor(tools) {
+  const listed = SECTIONS.flatMap(([, keys]) => keys);
+  const more = tools.filter((k) => k !== "account" && !listed.includes(k));
+  return [...SECTIONS, ["More", more]]
+    .map(([label, keys]) => [label, keys.filter((k) => tools.includes(k))])
+    .filter(([, keys]) => keys.length);
+}

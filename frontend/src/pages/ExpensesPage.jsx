@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api, download } from "../api/client";
 import BudgetBar, { taka } from "../components/BudgetBar";
-import { QUIET_DANGER, Alerts, ConfirmDialog, DecideButtons, EmptyState, GroupName, PageHeader, Skeleton } from "../components/ui";
+import { QUIET_DANGER, Alerts, ConfirmDialog, DecideButtons, EmptyState, GroupName, Icon, ICONS, PageHeader, Skeleton } from "../components/ui";
 import { personName, toDhakaInput, when } from "../format";
 import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
@@ -19,32 +19,32 @@ const STATUS = {
 function ExpenseRow({ x, busy, onEdit, onRemove, onReceipt, onApprove, onReject }) {
   const [label, tone] = STATUS[x.status];
   return (
-    <li className="px-6 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <li className="px-5 py-4">
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
-          <p className="flex flex-wrap items-center gap-2 font-medium">
-            <span className="break-words">{x.description}</span>
-            <span className="badge badge-sm badge-soft font-normal">{x.category_label}</span>
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="break-words font-medium text-zinc-900">{x.description}</span>
             <span className={`badge badge-sm ${tone}`}>{label}</span>
           </p>
           <p className="text-sm text-zinc-500">
-            {day(x.spent_on)} · {x.submitted_by ? personName(x.submitted_by) : "Former member"}
+            {x.category_label} · {day(x.spent_on)} · {x.submitted_by ? personName(x.submitted_by) : "Former member"}
             {x.decided_by && ` · ${label.toLowerCase()} by ${personName(x.decided_by)} ${when(x.decided_at)}`}
           </p>
           {x.decision_note && <p className="break-words text-sm text-zinc-700">Reason: {x.decision_note}</p>}
           {x.has_receipt && (
-            <button onClick={() => onReceipt(x)} disabled={busy === `receipt-${x.id}`} className="wrap-anywhere text-left text-sm font-medium text-teal-700 hover:underline">
-              Receipt: {x.receipt_name}
+            <button onClick={() => onReceipt(x)} disabled={busy === `receipt-${x.id}`}
+              className="inline-flex max-w-full items-center gap-1.5 rounded text-left text-sm font-medium text-teal-700 hover:underline focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none">
+              <Icon className="size-4">{ICONS.file}</Icon><span className="wrap-anywhere">Receipt: {x.receipt_name}</span>
             </button>
           )}
         </div>
-        <span className="font-semibold tabular-nums">{taka(x.amount)}</span>
+        <span className="shrink-0 font-semibold tabular-nums text-zinc-900">{taka(x.amount)}</span>
       </div>
       {(x.can_edit || x.can_delete || x.can_decide) && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {x.can_edit && <button onClick={() => onEdit(x)} className="btn btn-sm">Edit</button>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {x.can_edit && <button onClick={() => onEdit(x)} className="btn btn-ghost btn-sm">Edit</button>}
           {x.can_delete && <button onClick={() => onRemove(x)} disabled={busy === `del-${x.id}`} className={QUIET_DANGER}>Delete</button>}
-          {x.can_decide && <DecideButtons busy={busy === `d-${x.id}`} onReject={() => onReject(x)} onApprove={() => onApprove(x)} />}
+          {x.can_decide && <div className="ml-auto"><DecideButtons busy={busy === `d-${x.id}`} onReject={() => onReject(x)} onApprove={() => onApprove(x)} /></div>}
         </div>
       )}
     </li>
@@ -62,8 +62,11 @@ function ExpenseForm({ data, expense, saving, onSubmit, onCancel, onError }) {
     onSubmit(body);
   };
   return (
-    <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
-      <h2 className="font-semibold">{expense ? "Edit expense" : "Add an expense"}</h2>
+    <form onSubmit={submit} className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300 lg:col-span-2">
+      <div className="border-b border-base-300 px-5 py-4">
+        <h2 className="font-semibold text-zinc-900">{expense ? "Edit expense" : "Add an expense"}</h2>
+      </div>
+      <div className="space-y-4 p-5">
       <label className="fieldset">
         Category
         <select name="category" defaultValue={expense?.category ?? data.categories[0].value} className="select w-full">
@@ -91,9 +94,10 @@ function ExpenseForm({ data, expense, saving, onSubmit, onCancel, onError }) {
           PDF, PNG or JPG, up to {data.max_receipt_mb} MB.{expense?.has_receipt && ` Leave it empty to keep ${expense.receipt_name}.`}
         </span>
       </label>
-      <div className="flex gap-2">
-        {expense && <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>}
-        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : expense ? "Save changes" : "Add expense"}</button>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-base-300 bg-zinc-50/60 px-5 py-3">
+        {expense && <button type="button" onClick={onCancel} className="btn">Cancel</button>}
+        <button disabled={saving} className="btn btn-primary">{saving ? "Saving…" : expense ? "Save changes" : "Add expense"}</button>
       </div>
     </form>
   );
@@ -241,8 +245,8 @@ export default function ExpensesPage() {
       />
 
       {!isStudent && theses?.length > 0 && (
-        <div className="max-w-md space-y-2">
-          <label className="fieldset">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+          <label className="fieldset w-full max-w-md py-0">
             Thesis
             <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
               {theses.map((t) => (
@@ -253,13 +257,15 @@ export default function ExpensesPage() {
             </select>
           </label>
           {theses.find((t) => t.id === thesisId) && (
-            <p className="text-sm text-zinc-500">Group <GroupName thesis={theses.find((t) => t.id === thesisId)} /></p>
+            <p className="pb-2.5 text-sm text-zinc-500">Group <GroupName thesis={theses.find((t) => t.id === thesisId)} /></p>
           )}
         </div>
       )}
 
       <Alerts error={error} notice={notice} />
-      {data?.thesis && data.block && <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 ring-1 ring-zinc-200/70 ring-inset">{data.block}.</p>}
+      {data?.thesis && data.block && (
+        <p className="alert alert-soft"><Icon className="mt-px size-4">{ICONS.info}</Icon><span>{data.block}.</span></p>
+      )}
 
       {noTheses ? (
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.expenses.icon} title="No theses yet">Thesis groups appear here once they are registered for P1.</EmptyState></section>
@@ -268,16 +274,20 @@ export default function ExpensesPage() {
       ) : (
         <>
           {data?.budget && (
-            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-4 p-6">
-              <h2 className="font-semibold">Budget</h2>
-              <BudgetBar summary={data.budget} />
-              {data.budget.by_category.length > 0 && (
-                <ul className="flex flex-wrap gap-2" aria-label="Spent by category">
-                  {data.budget.by_category.map((c) => (
-                    <li key={c.category} className="badge badge-sm badge-soft tabular-nums">{c.label}: {taka(c.approved + c.pending)}</li>
-                  ))}
-                </ul>
-              )}
+            <section className="card bg-base-100 shadow-xs ring-1 ring-base-300">
+              <div className="border-b border-base-300 px-5 py-4">
+                <h2 className="font-semibold text-zinc-900">Budget</h2>
+              </div>
+              <div className="space-y-4 p-5">
+                <BudgetBar summary={data.budget} />
+                {data.budget.by_category.length > 0 && (
+                  <ul className="flex flex-wrap gap-2 border-t border-base-300 pt-4" aria-label="Spent by category">
+                    {data.budget.by_category.map((c) => (
+                      <li key={c.category} className="badge badge-sm badge-soft tabular-nums">{c.label}: {taka(c.approved + c.pending)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </section>
           )}
 
@@ -287,10 +297,12 @@ export default function ExpensesPage() {
                 onSubmit={save} onCancel={() => setEditing(null)} onError={setError} />
             )}
             <section className={`card bg-base-100 shadow-xs ring-1 ring-base-300 ${canAdd ? "lg:col-span-3" : "lg:col-span-5"}`}>
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
-                <h2 className="font-semibold">Expenses</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-zinc-900">Expenses</h2>
+                  {data?.expenses.length > 0 && <span className="badge badge-sm badge-soft tabular-nums">{data.expenses.length} total</span>}
+                </div>
                 <div className="flex items-center gap-3">
-                  {data?.expenses.length > 0 && <span className="text-sm tabular-nums text-zinc-500">{data.expenses.length} total</span>}
                   {data?.expenses.length > 0 && (
                     <button onClick={exportCsv} disabled={busy === "export"} className="btn btn-sm">Export cost summary</button>
                   )}
@@ -303,7 +315,7 @@ export default function ExpensesPage() {
                   {isStudent ? "Costs your group logs will appear here, newest first." : "Expenses the group logs will appear here, newest first."}
                 </EmptyState>
               ) : (
-                <ul className="divide-y divide-zinc-100">
+                <ul className="divide-y divide-base-300">
                   {data.expenses.map((x) => (
                     <ExpenseRow key={x.id} x={x} busy={busy} onEdit={setEditing} onRemove={setRemoving} onReceipt={openReceipt}
                       onApprove={(e) => decide(e, "approve", undefined, "Expense approved.")} onReject={setRejecting} />

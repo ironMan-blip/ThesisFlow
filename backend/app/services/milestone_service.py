@@ -115,6 +115,12 @@ def set_milestone(db: Session, phase: Phase, data: MilestoneIn) -> None:
     semester = _locked_semester(db, data.semester_id)
     if semester is None:
         raise HTTPException(422, "Pick the semester this deadline is for")
+    # Locked like semester_service.set_step, which won't close a phase while one of its deadlines runs: from this side,
+    # a closed phase (uploads refused) gets no deadline that would freeze its groups for not uploading.
+    running = progress_service.current_semester_id(db)
+    running = running and _locked_semester(db, running)
+    if running and not running.is_phase_open(phase):
+        raise HTTPException(409, f"{phase.value} is closed. Open it in the semester steps before setting its deadline")
     current = db.get(MilestoneTemplate, (phase, semester.id), populate_existing=True)
     due_at = data.due_at
     if current and current.due_at.replace(second=0, microsecond=0) == due_at.replace(second=0, microsecond=0):

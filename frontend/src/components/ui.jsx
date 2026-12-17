@@ -24,12 +24,14 @@ export const ICONS = {
   upload: <><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></>,
   file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>,
   chevron: <path d="m9 6 6 6-6 6" />,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
+  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
 };
 
 export function Logo({ light = false }) {
   return (
-    <span className={`flex items-center gap-2.5 font-semibold tracking-tight ${light ? "text-white" : ""}`}>
-      <span className={`grid size-8 place-items-center rounded-lg text-sm font-bold ${light ? "bg-white text-teal-800" : "bg-teal-700 text-white"}`}>T</span>
+    <span className={`flex items-center gap-2 text-[15px] font-semibold tracking-tight ${light ? "text-white" : "text-zinc-900"}`}>
+      <span className={`grid size-7 place-items-center rounded-lg text-[13px] font-bold ${light ? "bg-white text-teal-800" : "bg-teal-700 text-white shadow-xs shadow-teal-900/20"}`}>T</span>
       ThesisFlow
     </span>
   );
@@ -38,15 +40,16 @@ export function Logo({ light = false }) {
 // `intro` is one short line; `help` (a list of rules) folds away under "How this works" so pages open uncluttered.
 export function PageHeader({ title, intro, help }) {
   return (
-    <div>
-      <h1 className="text-2xl font-semibold sm:text-3xl">{title}</h1>
-      {intro && <p className="mt-2 max-w-prose text-zinc-600">{intro}</p>}
+    <div className="border-b border-zinc-200 pb-6">
+      <h1 className="text-2xl font-semibold text-zinc-900 sm:text-[1.75rem] sm:leading-9">{title}</h1>
+      {intro && <p className="mt-1.5 max-w-2xl text-[15px] text-zinc-500">{intro}</p>}
       {help && (
-        <details className="group mt-3 max-w-prose text-sm">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md font-medium text-teal-700 transition hover:text-teal-900 focus-visible:ring-3 focus-visible:ring-teal-600/30 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-            <Icon className="size-4 transition group-open:rotate-90">{ICONS.chevron}</Icon>How this works
+        <details className="group mt-4 max-w-2xl text-sm">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-teal-700 transition-colors hover:text-teal-900 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <Icon className="size-4">{ICONS.info}</Icon>How this works
+            <Icon className="size-3.5 transition-transform group-open:rotate-90">{ICONS.chevron}</Icon>
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 rounded-xl bg-white py-4 pr-4 pl-9 text-zinc-600 ring-1 ring-zinc-200/70 marker:text-teal-600 motion-safe:animate-in motion-safe:fade-in">
+          <ul className="mt-3 list-disc space-y-1.5 rounded-lg bg-zinc-100/70 py-3.5 pr-4 pl-8 text-zinc-600 marker:text-zinc-400 motion-safe:animate-in motion-safe:fade-in">
             {help.map((line) => <li key={line}>{line}</li>)}
           </ul>
         </details>
@@ -87,7 +90,7 @@ export function Alerts({ error, notice, floating = false, onDismiss }) {
 
 export function Avatar({ user, className = "size-10 text-sm" }) {
   return (
-    <span className={`grid shrink-0 place-items-center rounded-xl bg-teal-50 font-semibold text-teal-800 ring-1 ring-teal-700/10 ${className}`} aria-hidden="true">
+    <span className={`grid shrink-0 place-items-center rounded-full bg-teal-50 font-semibold text-teal-800 ring-1 ring-teal-700/10 ${className}`} aria-hidden="true">
       {user.monogram}
     </span>
   );
@@ -142,8 +145,8 @@ export function GroupName({ thesis }) {
 export function EmptyState({ icon = ICONS.inbox, title, children }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <span className="grid size-12 place-items-center rounded-xl bg-zinc-100 text-zinc-500"><Icon className="size-6">{icon}</Icon></span>
-      <p className="mt-4 font-medium">{title}</p>
+      <span className="grid size-11 place-items-center rounded-xl bg-white text-zinc-500 shadow-xs ring-1 ring-zinc-200"><Icon>{icon}</Icon></span>
+      <p className="mt-4 font-medium text-zinc-900">{title}</p>
       {children && <p className="mt-1 max-w-sm text-sm text-zinc-500">{children}</p>}
     </div>
   );
@@ -251,5 +254,3 @@ export function ReasonDialog({ open, title, confirm, busy, error, min, max, onCa
     </dialog>
   );
 }
-
-// Live pending-request count, shown as a "3 pending" pill with a pulsing dot; `compact` drops the word.

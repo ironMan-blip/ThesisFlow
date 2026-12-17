@@ -40,9 +40,9 @@ export default function ProposalPage() {
       ]} />
 
       <div className="grid items-start gap-6 lg:grid-cols-5">
-        <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Upload a new version</h2>
+        <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-5 py-4">
+            <h2 className="font-semibold text-zinc-900">Upload a new version</h2>
             {proposal && (
               <div className="flex gap-2">
                 {proposal.thesis_code && <span className="badge badge-sm badge-soft font-semibold tabular-nums">{proposal.thesis_code}</span>}
@@ -50,6 +50,7 @@ export default function ProposalPage() {
               </div>
             )}
           </div>
+          <div className="space-y-5 p-5">
           {proposal?.upload_block && (
             <p role="status" className="alert alert-warning alert-soft">
               <Icon className="mt-px size-4">{ICONS.alert}</Icon><span>{proposal.upload_block}.</span>
@@ -76,10 +77,10 @@ export default function ProposalPage() {
             <textarea key={`a-${proposal?.abstract}`} name="abstract" required maxLength={proposal?.max_abstract_chars} rows={5}
               defaultValue={proposal?.abstract ?? ""} placeholder="A short summary of the problem and approach" className="textarea w-full resize-y" />
           </label>
-          <div>
-            <span className="text-xs">PDF file</span>
+          <div className="fieldset">
+            <span>PDF file</span>
             {/* The real input covers the box, so click and drag-and-drop both work natively. */}
-            <div className={`relative mt-1.5 flex flex-col items-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition
+            <div className={`relative mt-1.5 flex min-w-0 flex-col items-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition
               focus-within:border-teal-600 focus-within:ring-3 focus-within:ring-teal-600/15 hover:border-teal-500 hover:bg-teal-50/40
               has-disabled:border-zinc-200 has-disabled:bg-zinc-50 has-disabled:opacity-60 has-disabled:pointer-events-none ${
                 fileName ? "border-teal-300 bg-teal-50/40" : "border-zinc-300"
@@ -104,16 +105,19 @@ export default function ProposalPage() {
             <progress aria-label="Upload progress" value={Math.round(progress * 100)} max={100}
               className={`progress progress-primary -mt-3 h-1.5 ${progress >= 1 ? "animate-pulse" : ""}`} />
           )}
+          </div>
         </form>
 
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 lg:col-span-3">
-          <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-            <h2 className="font-semibold">Versions</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+            <div>
+              <h2 className="font-semibold text-zinc-900">Versions</h2>
+              {proposal?.versions.length > 0 && <p className="mt-0.5 text-sm tabular-nums text-zinc-500">{proposal.versions.length} total</p>}
+            </div>
             {proposal?.versions.length > 0 && (
-              <div className="flex items-center gap-3 text-sm">
-                <span className="tabular-nums text-zinc-500">{proposal.versions.length} total</span>
-                <Link to="/review" className="link link-primary">Review and comments →</Link>
-              </div>
+              <Link to="/review" className="btn btn-ghost btn-sm text-teal-700">
+                Review and comments<Icon className="size-4">{ICONS.arrow}</Icon>
+              </Link>
             )}
           </div>
           {!proposal ? (
@@ -121,9 +125,9 @@ export default function ProposalPage() {
           ) : !proposal.versions.length ? (
             <EmptyState icon={ICONS.file} title="No uploads yet">Your first version will appear here after you upload it.</EmptyState>
           ) : (
-            <ul className="divide-y divide-zinc-100">
+            <ul className="divide-y divide-base-300">
               {proposal.versions.map((v) => (
-                <li key={v.id} className="px-6 py-4">
+                <li key={v.id} className="px-5 py-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                     <VersionInfo v={v} abstract />
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -158,13 +162,14 @@ function TitleChange({ proposal, setProposal }) {
     });
   };
   return (
-    <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6">
-      <div>
-        <h2 className="font-semibold">Change title or abstract</h2>
-        <p className="mt-1 text-sm text-zinc-500">
+    <section className="card bg-base-100 shadow-xs ring-1 ring-base-300">
+      <div className="border-b border-base-300 px-5 py-4">
+        <h2 className="font-semibold text-zinc-900">Change title or abstract</h2>
+        <p className="mt-0.5 max-w-3xl text-sm text-zinc-500">
           You can change them once. Your supervisor must accept the request within {proposal.title_change_days} days; then upload with the new title and abstract.
         </p>
       </div>
+      <div className="space-y-5 p-5">
       {change && (
         <div className="space-y-1 rounded-lg bg-zinc-50 px-4 py-3 text-sm ring-1 ring-zinc-200/70 ring-inset">
           <div className="flex flex-wrap items-center gap-2">
@@ -185,12 +190,15 @@ function TitleChange({ proposal, setProposal }) {
             New abstract
             <textarea name="abstract" required maxLength={proposal.max_abstract_chars} rows={4} defaultValue={proposal.abstract} className="textarea w-full resize-y" />
           </label>
-          <button disabled={!!busy} className="btn">{busy ? "Sending…" : "Ask supervisor to change"}</button>
+          <div className="flex justify-end">
+            <button disabled={!!busy} className="btn">{busy ? "Sending…" : "Ask supervisor to change"}</button>
+          </div>
         </form>
       ) : proposal.title_change_block && (
         <p className="text-sm text-zinc-500">{proposal.title_change_block}.</p>
       )}
       <Alerts error={error} notice={notice} />
+      </div>
     </section>
   );
 }

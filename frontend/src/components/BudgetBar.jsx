@@ -13,11 +13,14 @@ export default function BudgetBar({ summary: s }) {
         <p className="text-sm text-zinc-600">{taka(s.committed)} committed. The coordinator has not set a budget cap.</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span className="font-medium tabular-nums text-zinc-800">{taka(s.committed)} of {taka(s.cap)}</span>
-            <span className="tabular-nums text-zinc-500">{taka(s.remaining)} left</span>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p className="tabular-nums text-zinc-500">
+              <span className="text-2xl font-semibold tracking-tight text-zinc-900">{taka(s.committed)}</span>
+              <span className="text-sm"> of {taka(s.cap)}</span>
+            </p>
+            <span className="text-sm font-medium tabular-nums text-zinc-700">{taka(s.remaining)} left</span>
           </div>
-          <progress className={`progress h-2 ${BAR[s.status]}`} aria-label="Budget used" value={used} max={100} />
+          <progress className={`progress h-2.5 ${BAR[s.status]}`} aria-label="Budget used" value={used} max={100} />
         </>
       )}
       {s.warning && <p role="status" className={WARN[s.status]}>{s.warning}</p>}
