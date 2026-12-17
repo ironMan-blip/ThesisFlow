@@ -108,3 +108,23 @@ def test_a_deletion_request_needs_the_password(client, db):
     assert (res.status_code, res.json()["detail"]) == (400, "Wrong current password")
     assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": DELETION["reason"]}).status_code == 422
     assert client.post("/api/auth/me/deletion-request", headers=student, json=DELETION).status_code == 200
+
+
+def test_the_owners_browser_can_reset_past_the_shared_ip_cap(client, db, monkeypatch):
+    # Someone else on the same IP used up the day's wrong codes; the owner's own browser (device cookie) still resets.
+    monkeypatch.setattr(rate_limit, "WRONG_CODES_PER_IP_DAY", 1)
+    id_number = me(client, auth(client, db, "r@g.bracu.ac.bd"))["id_number"]  # logging in leaves the device cookie
+    client.post("/api/auth/password-reset", json={"id_number": id_number})
+    body = {"id_number": id_number, "code": CODE, "new_password": "NewPassword456"}
+    stranger = TestClient(app)  # same IP, no device cookie
+    assert stranger.post("/api/auth/password-reset/confirm", json={**body, "code": "000000"}).status_code == 400
+    assert stranger.post("/api/auth/password-reset/confirm", json=body).status_code == 429
+    assert client.post("/api/auth/password-reset/confirm", json=body).status_code == 204
+
+
+def test_the_apps_own_page_gets_no_token_in_the_body(client, db):
+    # It signs in with the HttpOnly cookie only, so no page script ever holds the token; Swagger and API clients do.
+    creds = {"username": me(client, auth(client, db, "p@g.bracu.ac.bd"))["id_number"], "password": "Password123"}
+    page = client.post("/api/auth/login", data=creds, headers={"X-ThesisFlow": "1"})
+    assert page.status_code == 200 and page.json()["access_token"] is None and page.cookies.get("tf_session")
+    assert client.post("/api/auth/login", data=creds).json()["access_token"]

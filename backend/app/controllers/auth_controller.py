@@ -11,7 +11,7 @@ from app.schemas.user import (
 )
 from app.config import settings
 from app import rate_limit
-from app.security import DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
+from app.security import CSRF_HEADER, DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -55,20 +55,21 @@ def login(
     if device and (retry := rate_limit.login_hit(ip, device, form.username)):
         raise rate_limit.too_many(retry)
     token = auth_service.login(db, form.username, form.password, ip, device)
-    # Renewed on every login. HttpOnly and only sent to this route: page scripts never see it.
+    # Renewed on every login. HttpOnly and only sent to auth routes (login, password reset): page scripts never see it.
     response.set_cookie(
         DEVICE_COOKIE, create_device_token(form.username), max_age=int(DEVICE_TTL.total_seconds()),
-        path="/api/auth/login", httponly=True, samesite="strict",
+        path="/api/auth", httponly=True, samesite="strict",
     )
-    return _session(response, token)
+    return _session(request, response, token)
 
 
-def _session(response: Response, token: str) -> Token:
-    # The browser's session (security.SESSION_COOKIE); the body's token is for Swagger and API clients.
+def _session(request: Request, response: Response, token: str) -> Token:
+    # The browser's session (security.SESSION_COOKIE). The app's own page (it sends CSRF_HEADER) gets only that
+    # HttpOnly cookie, so no page script ever holds the token; Swagger and API clients get it in the body too.
     response.set_cookie(
         SESSION_COOKIE, token, max_age=settings.jwt_expire_minutes * 60, path="/api", httponly=True, samesite="strict"
     )
-    return Token(access_token=token)
+    return Token(access_token=None if request.headers.get(CSRF_HEADER) == "1" else token)
 
 
 @router.put("/password", response_model=Token)
@@ -77,7 +78,7 @@ def change_password(
     db: Session = Depends(get_db),
 ):
     # Every other session ends; this browser gets a fresh one so it stays logged in.
-    return _session(response, auth_service.change_password(db, user, data.current_password, data.new_password, _ip(request)))
+    return _session(request, response, auth_service.change_password(db, user, data.current_password, data.new_password, _ip(request)))
 
 
 @router.post("/password-reset", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
@@ -90,7 +91,8 @@ def request_password_reset(
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 def reset_password(request: Request, data: PasswordResetIn, db: Session = Depends(get_db)):
-    auth_service.reset_password(db, data.id_number, data.code, data.new_password, _ip(request))
+    device = device_account(request.cookies.get(DEVICE_COOKIE))
+    auth_service.reset_password(db, data.id_number, data.code, data.new_password, _ip(request), device)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

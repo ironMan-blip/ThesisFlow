@@ -108,6 +108,6 @@ export async function download(path, filename) {
 
 export async function login(idNumber, password) {
   const form = new URLSearchParams({ username: idNumber, password });
-  // The response also sets the session cookie; its token copy (for API clients) is ignored here.
+  // The response sets the session cookie; this page gets no token copy (it sends the X-ThesisFlow header).
   await api("/auth/login", { method: "POST", body: form });
 }

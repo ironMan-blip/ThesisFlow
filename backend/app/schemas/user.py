@@ -225,5 +225,5 @@ class RestartRequestOut(UserOut):
 
 
 class Token(BaseModel):
-    access_token: str
+    access_token: str | None  # None for the app's own page, which signs in with the HttpOnly session cookie only
     token_type: str = "bearer"

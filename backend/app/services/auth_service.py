@@ -334,8 +334,9 @@ def request_password_reset(db: Session, id_number: str, ip: str) -> None:
     db.commit()
 
 
-def reset_password(db: Session, id_number: str, code: str, new: str, ip: str) -> None:
-    """The emailed code sets a new password and ends every session. One message for every failure."""
+def reset_password(db: Session, id_number: str, code: str, new: str, ip: str, device: str | None = None) -> None:
+    """The emailed code sets a new password and ends every session. One message for every failure.
+    device: the account this browser's device cookie names (security.device_account), if any."""
     user = db.scalar(
         select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
     )
@@ -347,7 +348,12 @@ def reset_password(db: Session, id_number: str, code: str, new: str, ip: str) ->
         db.rollback()  # releases the row lock
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
     # Shares sign-up's per-IP cap, so guessing across many accounts' codes is capped too; a right code is taken back.
-    guesses = [] if notification_service.is_fake(user.email) else [(("code-ip", ip), rate_limit.WRONG_CODES_PER_IP_DAY)]
+    # The account's own MAX_WRONG_CODES always applies. The IP's shared cap is skipped for .test addresses and for a
+    # browser that logged in to this account before, so someone else on the same IP can't lock the owner out of it.
+    own_device = device is not None and device == id_number[:32]
+    guesses = [] if notification_service.is_fake(user.email) or own_device else [
+        (("code-ip", ip), rate_limit.WRONG_CODES_PER_IP_DAY)
+    ]
     if retry := rate_limit.hit_all(guesses, rate_limit.DAY_SECONDS):
         db.rollback()
         raise _too_many_codes(retry, "wrong codes")
