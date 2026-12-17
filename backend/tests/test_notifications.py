@@ -315,3 +315,15 @@ def test_a_code_email_past_its_end_is_dropped_not_sent_late(client, db, monkeypa
     notification_service.send_emails(db)
     assert [m["Subject"] for m in sent] == ["New code"]
     assert db.scalars(select(EmailOutbox)).all() == []
+
+
+def test_a_new_code_voids_the_unsent_old_one(client, db, monkeypatch):
+    # Servers down while the user asks again: only the code that still works goes out.
+    send = notification_service.email_without_account
+    send(db, "a@x.com", "A", "Your code: 111111", replaces="Your code")
+    send(db, "b@x.com", "B", "Your code: 222222", replaces="Your code")  # another address keeps its own
+    send(db, "a@x.com", "A", "Your code: 333333", replaces="Your code")
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert sorted(m["Subject"] for m in sent) == ["Your code: 222222", "Your code: 333333"]
