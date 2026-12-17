@@ -10,6 +10,9 @@ http://localhost:8025. Run again on a database seeded before this, it moves thos
 Seeds: 5 faculty; thesis groups in every state (pending, formed, active with uploads and meetings, co-supervised,
 P2, frozen), with proposal review (a decided older version and open comment threads); a ready group with no thesis; a 2-member group inviting the demo student; loose students with
 teammate-finder profiles; one deletion request, one restart request, one title change.
+Also: supervisor limits with one full supervisor and a group in the placement queue (allocation log included); research
+profiles with cached papers, so supervisor suggestions work offline; a budget cap with expenses in every state, one group
+past the warning line; a finished novelty check with read and unread alerts; one granted deadline extension (F15).
 """
 
 import uuid
@@ -21,8 +24,9 @@ from app import uploads
 from app.config import settings
 from app.database import SessionLocal
 from app.models import (
-    Meeting, MeetingTask, MilestoneTemplate, Phase, Proposal, ProposalVersion, Semester, Thesis, ThesisStatus,
-    TitleChange, User,
+    Budget, Expense, ExpenseCategory, ExpenseStatus, FacultyPaper, FacultyProfile, Meeting, MeetingTask,
+    MilestoneTemplate, NoveltyAlert, NoveltyRun, Phase, Proposal, ProposalVersion, RunStatus, Semester,
+    SupervisionSettings, Thesis, ThesisStatus, TitleChange, User,
 )
 from app.models.proposal import FeedbackComment, FeedbackThread, ProposalSection, ReviewStatus
 from app.models.group import Group, GroupMember, Invitation, StudentProfile
@@ -30,7 +34,7 @@ from app.models.thesis import TITLE_CHANGE_WINDOW
 from app.models.user import Role
 from app.schemas.user import EMAIL_DOMAINS, TEST_EMAIL_DOMAINS
 from app.security import hash_password
-from app.services import auth_service, notification_service, progress_service
+from app.services import auth_service, notification_service, progress_service, supervision_service
 
 STUDENT_DOMAIN = TEST_EMAIL_DOMAINS[Role.student]
 
@@ -70,8 +74,22 @@ GROUPS = [
      ["Arif Mahmud", "Farhan Kabir", "Jannat Ara"]),
     ("Dhaka Traffic", "frozen", "TR", None, 1, "Traffic Congestion Prediction in Dhaka",
      ["Lamia Sultana", "Omar Faruk", "Priya Saha"]),
+    # After Dhaka Traffic: that group fills TR's limit of 1, so this request skips him and waits for the coordinator.
+    ("Solar Map", "queued", "TR", None, 0, None, ["Nadia Rahman", "Zubair Ahmed", "Mahin Sarker"]),
     ("Health Bot", None, None, None, 0, None, ["Kamrul Hasan", "Sabrina Yasmin", "Rifat Ahmed"]),  # ready, no thesis
     ("Smart Grid", None, None, None, 0, None, ["Nafis Iqbal", "Tania Sultana"]),  # too small; invites Demo Student
+]
+
+# Research profiles (F10): (faculty, group limit or None, interests, [(paper title, year)]). FA has interests only.
+RESEARCH = [
+    ("DF", None, "machine learning,natural language processing,bangla nlp,computer vision",
+     [("Bangla Fake News Detection with Transformer Models", 2024), ("Lightweight CNNs for Plant Disease Recognition", 2023)]),
+    ("AH", None, "speech recognition,signal processing,blockchain",
+     [("Low-Resource Bangla Speech Recognition", 2023), ("Smart Contracts for Public Land Records", 2022)]),
+    ("NJ", 4, "edge computing,energy efficiency,internet of things,flood forecasting",
+     [("Energy-Aware Task Scheduling on Edge Devices", 2024), ("IoT Sensor Networks for Flood Early Warning", 2022)]),
+    ("TR", 1, "time series,traffic prediction,smart cities", [("Deep Learning for Urban Traffic Forecasting", 2023)]),
+    ("FA", None, "security,blockchain,distributed systems", []),
 ]
 
 # Loose students for the teammate finder: (name, interests, skills).
@@ -135,6 +153,15 @@ def main():
                 db.add(MilestoneTemplate(phase=phase, due_at=due, grace_days=3, penalty_per_day=5, semester_id=semester.id))
 
         fac = {ini: user(name, Role.faculty, email, idn, initials=ini) for email, idn, name, ini in FACULTY}
+        db.flush()
+        # Limits (F8) and research (F10). Papers are cached as if synced; with no OpenAlex ID the sync leaves them be.
+        db.add(SupervisionSettings(default_limit=6))
+        for ini, limit, interests, papers in RESEARCH:
+            db.add(FacultyProfile(user_id=fac[ini].id, max_groups=limit, interests=interests, papers=[
+                FacultyPaper(source_id=f"seed-{ini}-{i}", title=t, year=y, abstract=f"{t}: method, data and results.")
+                for i, (t, y) in enumerate(papers)
+            ]))
+        theses = {}  # group name -> (thesis, members, group milestone), for the extras after the loop
 
         loose = {}
         for name, interests, skills in LOOSE:
@@ -160,11 +187,12 @@ def main():
             if state is None:
                 continue
 
+            asking = state in ("pending", "queued")  # supervision_service.start below picks the supervisor
             thesis = Thesis(
-                group=group, student=members[0], supervisor=fac[sup],
-                status={"pending": ThesisStatus.pending, "formed": ThesisStatus.formed}.get(state, ThesisStatus.active),
-                code=None if state in ("pending", "formed") else progress_service.new_code(db),
-                p1_registered=state not in ("pending", "formed", "p2"),
+                group=group, student=members[0], supervisor=None if asking else fac[sup],
+                status=ThesisStatus.pending if asking else ThesisStatus.formed if state == "formed" else ThesisStatus.active,
+                code=None if asking or state == "formed" else progress_service.new_code(db),
+                p1_registered=not asking and state not in ("formed", "p2"),
                 phase=Phase.P2 if state == "p2" else Phase.P1,
                 # Backdated so seeded uploads (an hour ago and later) count toward this phase.
                 phase_started_at=now - timedelta(days=2),
@@ -178,8 +206,9 @@ def main():
             for m in members:
                 m.thesis = thesis
             db.flush()
-            if state == "pending":  # what supervision_service sends when a group asks
-                notification_service.notify(db, [fac[sup]], "Supervision request", f"{gname} asked you to supervise their thesis.", "/theses")
+            if asking:  # the real request flow: ranked choices, logged, the first with room asked and notified
+                choices = [fac[sup], fac["FA"]] if state == "pending" else [fac[sup]]
+                supervision_service.start(db, thesis, choices, members[0])
             if state == "frozen":
                 members[1].restart_requested_at = now - timedelta(hours=5)
                 notification_service.restart_requested(db, members[1])
@@ -217,6 +246,7 @@ def main():
                                               comments=[FeedbackComment(author_id=a.id, body=b) for a, b in talk]))
                 gm = progress_service.group_milestone(db, members[0], create=True)
                 progress_service.sync_deliverable(db, gm, members[0])
+                theses[gname] = (thesis, members, gm)
 
             if state in ("active", "p2"):
                 minute = now.replace(second=0, microsecond=0)
@@ -240,6 +270,49 @@ def main():
                     f"{members[0].full_name} asked to change the title to: Detecting Fake News in Bangla and English Social Media. "
                     f"Decide within {TITLE_CHANGE_WINDOW.days} days.", "/theses",
                 )
+
+        # Budget (expenses): a cap; Fake News has one expense in each state, Edge Energy is past the 80% warning.
+        db.add(Budget(cap=20_000))
+        today = now.date()
+        for gname, rows in (
+            ("Fake News", [(ExpenseCategory.gpu_cloud, "Cloud GPU hours for model training", 4_500, 12, ExpenseStatus.approved, ""),
+                           (ExpenseCategory.dataset, "Annotated Bangla news dataset licence", 2_500, 3, ExpenseStatus.pending, ""),
+                           (ExpenseCategory.hardware, "New laptop", 9_000, 6, ExpenseStatus.rejected,
+                            "Personal equipment is not covered; use the lab machines.")]),
+            ("Edge Energy", [(ExpenseCategory.hardware, "Raspberry Pi cluster (4 boards)", 12_000, 20, ExpenseStatus.approved, ""),
+                             (ExpenseCategory.printing, "Poster and report printing", 4_800, 4, ExpenseStatus.approved, "")]),
+        ):
+            thesis, members, _ = theses[gname]
+            for i, (category, text, amount, days_ago, state, note) in enumerate(rows):
+                decided = state != ExpenseStatus.pending
+                db.add(Expense(
+                    thesis_id=thesis.id, submitted_by_id=members[i % len(members)].id, category=category, description=text,
+                    amount=amount, spent_on=today - timedelta(days=days_ago), status=state, decision_note=note,
+                    decided_by_id=thesis.supervisor_id if decided else None,
+                    decided_at=now - timedelta(days=days_ago - 1) if decided else None,
+                ))
+
+        # Novelty alerts: one finished weekly check; Fake News has an unread and a read alert, Crop Vision an unread one.
+        run = NoveltyRun(trigger="weekly", status=RunStatus.ok, created_at=now - timedelta(days=1),
+                         started_at=now - timedelta(days=1), finished_at=now - timedelta(days=1) + timedelta(minutes=2),
+                         since=today - timedelta(days=8), theses_checked=len(theses), papers_seen=148, alerts_created=3)
+        db.add(run)
+        db.flush()
+        for gname, title, similarity, seen in (
+            ("Fake News", "Cross-lingual Fake News Detection for Low-Resource South Asian Languages", 62, False),
+            ("Fake News", "A Survey of Misinformation Detection on Social Media", 38, True),
+            ("Crop Vision", "MobileNet Variants for Leaf Disease Classification on Smartphones", 55, False),
+        ):
+            db.add(NoveltyAlert(
+                thesis_id=theses[gname][0].id, run_id=run.id, source="openalex", source_id=f"seed-{title[:40]}", title=title,
+                authors="A. Rahman, S. Chowdhury", published_on=today - timedelta(days=5),
+                summary=f"{title}. Close to this group's topic; check it does not cover the same contribution.",
+                similarity=similarity, created_at=run.finished_at,
+                student_seen_at=run.finished_at if seen else None, supervisor_seen_at=run.finished_at if seen else None,
+            ))
+
+        # Deadline extension (F15): Land Chain was given a week past the P1 deadline.
+        theses["Land Chain"][2].extended_due_at = due + timedelta(days=7)
 
         try:
             db.commit()

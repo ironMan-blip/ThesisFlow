@@ -7,15 +7,15 @@ import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
 
 const LEVEL = {
-  "strong match": { badge: "bg-teal-50 text-teal-800 ring-teal-600/20", bar: "bg-teal-600" },
-  "good match": { badge: "bg-teal-50 text-teal-800 ring-teal-600/20", bar: "bg-teal-500" },
-  "possible match": { badge: "bg-zinc-50 text-zinc-600 ring-zinc-200", bar: "bg-zinc-400" },
+  "strong match": { badge: "badge-soft badge-primary", bar: "bg-teal-600" },
+  "good match": { badge: "badge-soft badge-primary", bar: "bg-teal-500" },
+  "possible match": { badge: "badge-soft", bar: "bg-zinc-400" },
 };
 const SYNC = {
-  none: ["No OpenAlex ID", "bg-zinc-50 text-zinc-600 ring-zinc-200"],
-  waiting: ["Waiting to fetch", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  ok: ["Up to date", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  failed: ["Could not fetch", "bg-red-50 text-red-800 ring-red-600/20"],
+  none: ["No OpenAlex ID", "badge-soft"],
+  waiting: ["Waiting to fetch", "badge-soft badge-warning"],
+  ok: ["Up to date", "badge-soft badge-primary"],
+  failed: ["Could not fetch", "badge-soft badge-error"],
 };
 
 function Suggestion({ s }) {
@@ -32,7 +32,7 @@ function Suggestion({ s }) {
         </div>
         <div className="w-36 shrink-0 space-y-1">
           <p className="flex items-center justify-between gap-2">
-            <span className={`badge ${level.badge}`}>{s.level}</span>
+            <span className={`badge badge-sm ${level.badge}`}>{s.level}</span>
             <span className="font-semibold tabular-nums">{s.score}%</span>
           </p>
           <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-label="How close their research is to your topic" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.score}>
@@ -60,7 +60,7 @@ function Suggestion({ s }) {
       {s.interests.length > 0 && (
         <p className="flex flex-wrap items-center gap-1.5 text-sm text-zinc-500">
           Their interests that match:
-          {s.interests.map((t) => <span key={t} className="badge bg-zinc-50 text-zinc-700 ring-zinc-200">{t}</span>)}
+          {s.interests.map((t) => <span key={t} className="badge badge-sm badge-soft">{t}</span>)}
         </p>
       )}
     </li>
@@ -70,13 +70,13 @@ function Suggestion({ s }) {
 // The coordinator sees whose research is on file, since a supervisor without any cannot be matched.
 function Research({ research, busy, onSync }) {
   return (
-    <section className="card overflow-hidden">
+    <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
         <div>
           <h2 className="font-semibold">Supervisors' research on file</h2>
           <p className="mt-1 text-sm text-zinc-500">Fetched from OpenAlex when a supervisor adds their ID, then every week. A supervisor with nothing on file cannot be matched.</p>
         </div>
-        <button onClick={onSync} disabled={busy || research.waiting > 0} className="btn-secondary">
+        <button onClick={onSync} disabled={busy || research.waiting > 0} className="btn">
           {research.waiting > 0 ? `Fetching ${research.waiting}…` : busy ? "Queuing…" : "Fetch it all again"}
         </button>
       </div>
@@ -92,7 +92,7 @@ function Research({ research, busy, onSync }) {
                 <span className="flex flex-wrap items-center gap-2 tabular-nums text-zinc-500">
                   {r.interests} {r.interests === 1 ? "interest" : "interests"} · {r.sync.papers} {r.sync.papers === 1 ? "paper" : "papers"}
                   {r.sync.synced_at && <> · fetched {when(r.sync.synced_at)}</>}
-                  <span className={`badge ${tone}`}>{label}</span>
+                  <span className={`badge badge-sm ${tone}`}>{label}</span>
                 </span>
                 {r.sync.note && <p className="basis-full break-words text-amber-800">{r.sync.note}. It is tried again later; what was fetched before is still used.</p>}
               </li>
@@ -153,14 +153,14 @@ export default function SupervisorSuggestPage() {
 
       <Alerts error={error} notice={notice} />
 
-      <form onSubmit={find} className="card max-w-3xl space-y-4 p-6">
-        <label className="label">
+      <form onSubmit={find} className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-3xl space-y-4 p-6">
+        <label className="fieldset">
           Topic
-          <textarea name="topic" required minLength={10} maxLength={1000} rows={4} className="input resize-y"
+          <textarea name="topic" required minLength={10} maxLength={1000} rows={4} className="textarea w-full resize-y"
             placeholder="e.g. Detecting rice leaf diseases from phone photos with convolutional neural networks" />
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          <button disabled={busy === "find"} className="btn-primary">{busy === "find" ? "Searching…" : "Find supervisors"}</button>
+          <button disabled={busy === "find"} className="btn btn-primary">{busy === "find" ? "Searching…" : "Find supervisors"}</button>
           {!isCoordinator && <Link to="/thesis" className="text-sm font-medium text-teal-700 hover:underline">Go to the Thesis page</Link>}
           {isCoordinator && <Link to="/allocation" className="text-sm font-medium text-teal-700 hover:underline">Go to Supervisor allocation</Link>}
         </div>
@@ -169,7 +169,7 @@ export default function SupervisorSuggestPage() {
       {busy === "find" && !result ? (
         <Skeleton rows={2} row="h-28 rounded-xl" className="space-y-4" />
       ) : result ? (
-        <section className="card overflow-hidden">
+        <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
           <div className="border-b border-zinc-200 px-6 py-4">
             <h2 className="font-semibold">{result.suggestions.length} {result.suggestions.length === 1 ? "supervisor" : "supervisors"} with room</h2>
             <p className="mt-1 text-sm text-zinc-500">

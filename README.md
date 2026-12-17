@@ -112,6 +112,8 @@ docker compose up --build                         # starts db, backend and front
 docker compose exec backend python -m app.seed    # optional: fills the dev DB with test data (see app/seed.py)
 ```
 
+The database lives in `~/.thesisflow/pgdata` on your Mac, not in a Docker volume, so it stays the same if you switch Docker engines (Docker Desktop, colima) or `docker context`. Run the stack in one engine at a time: two Postgres servers on one folder corrupt it. To start over, stop the stack and delete that folder.
+
 On start, the backend runs the database migrations (`alembic upgrade head`) and creates or updates the coordinator account.
 
 | What | Where |
@@ -136,7 +138,7 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `POSTGRES_USER` | required | Database user. Used to build `DATABASE_URL` in Docker. |
-| `POSTGRES_PASSWORD` | required | Database password. Only applied when the db volume is first created. |
+| `POSTGRES_PASSWORD` | required | Database password. Only applied when the database folder is first created. |
 | `JWT_SECRET` | required | Secret used to sign login tokens, at least 32 characters (`openssl rand -hex 32`). |
 | `ADMIN_NAME` | required | Coordinator display name. Set again on every backend start. |
 | `ADMIN_EMAIL` | required | The one coordinator account. |

@@ -6,10 +6,10 @@ import { useAction } from "../useAction";
 
 const split = (s) => s.split(",").map((t) => t.trim()).filter(Boolean);
 const SYNC = {
-  none: ["No OpenAlex ID yet", "bg-zinc-50 text-zinc-600 ring-zinc-200"],
-  waiting: ["Waiting to fetch your papers", "bg-amber-50 text-amber-800 ring-amber-600/20"],
-  ok: ["Up to date", "bg-teal-50 text-teal-800 ring-teal-600/20"],
-  failed: ["Could not fetch your papers", "bg-red-50 text-red-800 ring-red-600/20"],
+  none: ["No OpenAlex ID yet", "badge-soft"],
+  waiting: ["Waiting to fetch your papers", "badge-soft badge-warning"],
+  ok: ["Up to date", "badge-soft badge-primary"],
+  failed: ["Could not fetch your papers", "badge-soft badge-error"],
 };
 
 export default function ResearchProfilePage() {
@@ -56,28 +56,28 @@ export default function ResearchProfilePage() {
       {!profile ? (
         <Skeleton rows={2} row="h-24 rounded-xl" className="space-y-4" />
       ) : (
-        <form onSubmit={save} className="card max-w-xl space-y-5 p-6">
+        <form onSubmit={save} className="card bg-base-100 shadow-xs ring-1 ring-base-300 max-w-xl space-y-5 p-6">
           <h2 className="font-semibold">Your research</h2>
-          <label className="label">
+          <label className="fieldset">
             Topics you supervise
-            <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="machine learning, computer vision, nlp" className="input" />
+            <input name="interests" defaultValue={profile.interests.join(", ")} placeholder="machine learning, computer vision, nlp" className="input w-full" />
             <span className="mt-1 block text-xs font-normal text-zinc-500">Separate with commas, up to {profile.max_interests}.</span>
           </label>
-          <label className="label">
+          <label className="fieldset">
             OpenAlex author ID or ORCID iD
-            <input name="openalex_author" defaultValue={profile.openalex_author ?? ""} placeholder="A5023888391 or 0000-0002-1825-0097" className="input" />
+            <input name="openalex_author" defaultValue={profile.openalex_author ?? ""} placeholder="A5023888391 or 0000-0002-1825-0097" className="input w-full" />
             <span className="mt-1 block text-xs font-normal text-zinc-500">A link to your OpenAlex or ORCID page works too. Leave it empty to be matched on your topics only.</span>
           </label>
           <div className="space-y-1">
             <p className="flex flex-wrap items-center gap-2 text-sm">
-              <span className={`badge ${tone}`}>{label}</span>
+              <span className={`badge badge-sm ${tone}`}>{label}</span>
               {profile.sync.status === "ok" && <span className="tabular-nums text-zinc-600">{profile.sync.papers} papers fetched {when(profile.sync.synced_at)}</span>}
             </p>
             {profile.sync.status === "failed" && (
               <p className="break-words text-sm text-amber-800">{profile.sync.note}. It is tried again within hours{profile.sync.papers > 0 && `; the ${profile.sync.papers} papers fetched before are still used`}.</p>
             )}
           </div>
-          <button disabled={busy === "save"} className="btn-primary w-full">{busy === "save" ? "Saving…" : "Save profile"}</button>
+          <button disabled={busy === "save"} className="btn btn-primary w-full">{busy === "save" ? "Saving…" : "Save profile"}</button>
         </form>
       )}
     </div>

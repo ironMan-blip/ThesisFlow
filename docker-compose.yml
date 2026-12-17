@@ -7,8 +7,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: thesisflow
     # No host port: avoids clashing with a local Postgres. Use `docker compose exec db psql -U thesisflow`.
+    # Data lives in a folder on the Mac, not in a Docker volume: a volume lives inside one Docker engine's VM, so
+    # switching engines (Docker Desktop, colima, a different `docker context`) would show a different, empty database.
+    # Outside the project folder so iCloud Desktop sync can never touch it. Run only one engine on it at a time.
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ${HOME}/.thesisflow/pgdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
@@ -90,7 +93,6 @@ services:
       - backend
 
 volumes:
-  pgdata:
   redisdata:
   clamavdata:
   frontend_node_modules:
