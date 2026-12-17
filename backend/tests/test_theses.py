@@ -512,6 +512,9 @@ def test_faculty_pages_use_the_same_queries_for_any_number_of_theses(client, db,
     def cost():
         out = []
         for path in ("/api/theses", "/api/notifications"):
+            # Start cold, as production's per-request session does: the shared test session's identity map holds
+            # objects weakly, so whether a row is still cached otherwise depends on garbage-collection timing.
+            db.expunge_all()
             queries[0] = 0
             assert client.get(path, headers=sup).status_code == 200
             out.append(queries[0])
