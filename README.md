@@ -25,7 +25,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Change your password under **Account** (needs the current one); forgot it? **Forgot password?** on the login page emails a 6-digit reset code (30 min; 10 wrong tries a day). Either way every older session ends.
 - Unverified sign-ups lapse after 30 min, undecided ones 48 h after verifying (and are told by email); either way the same email can register again.
 - Fake mail for testing: `.test` addresses (all seed accounts, and sign-ups at `@g.bracu.test` / `@bracu.test`) get their mail in a fake inbox, Mailpit at http://localhost:8025, never a real one.
-- A delete the owner asks for (an account or a proposal version) needs a written reason and the coordinator's approval. It then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it. The coordinator's own account deletes run at once.
+- A delete the owner asks for (an account or a proposal version) needs a written reason and the coordinator's approval (an account deletion also needs the owner's password, so a stolen session can't ask alone). It then runs **7 days after the approval**; within those 7 days only the coordinator can cancel it. The coordinator's own account deletes run at once.
 - Coordinator **Accounts** page: list, filter by role, search by ID prefix, delete an account at once (with a reason, emailed to the owner).
 - Deleting a user keeps their thesis, proposal versions and PDFs as an archive.
 - The coordinator, and faculty who accepted a group whose thesis isn't completed or dropped, cannot be deleted.
@@ -112,6 +112,8 @@ docker compose up --build                         # starts db, backend and front
 docker compose exec backend python -m app.seed    # optional: fills the dev DB with test data (see app/seed.py)
 ```
 
+The database lives in `~/.thesisflow/pgdata` on your Mac, not in a Docker volume, so it stays the same if you switch Docker engines (Docker Desktop, colima) or `docker context`. Only one engine can run it at a time: while one runs it, the database in another engine refuses to start (it says so in `docker compose logs db`) and starts by itself within 30 s of the first one stopping. Opening Docker Desktop makes it the default `docker context`; `docker context use <name>` switches back. To start over, stop the stack and delete that folder.
+
 On start, the backend runs the database migrations (`alembic upgrade head`) and creates or updates the coordinator account.
 
 | What | Where |
@@ -136,7 +138,7 @@ Sensitive values have no defaults. The backend and `docker compose` refuse to st
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `POSTGRES_USER` | required | Database user. Used to build `DATABASE_URL` in Docker. |
-| `POSTGRES_PASSWORD` | required | Database password. Only applied when the db volume is first created. |
+| `POSTGRES_PASSWORD` | required | Database password. Only applied when the database folder is first created. |
 | `JWT_SECRET` | required | Secret used to sign login tokens, at least 32 characters (`openssl rand -hex 32`). |
 | `ADMIN_NAME` | required | Coordinator display name. Set again on every backend start. |
 | `ADMIN_EMAIL` | required | The one coordinator account. |
@@ -245,16 +247,19 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Re-submitting the exact same PDF is a new version too, and it becomes the latest. Final submissions from earlier phases are never touched.
 - Title and abstract: set by the first upload and stored on the thesis; every later upload (any phase) must match them exactly. To change them the student sends a request (new title and abstract) from **Proposal**. Only the thesis's **supervisor** can accept or reject it on **Theses**, and only within 3 days; after that it expires. A rejected or expired request can be sent again; once one is accepted, no more changes. When a request can't be sent, **Proposal** shows why (`title_change_block`). Versions uploaded before the change keep their old title and abstract; the first version after it shows a "Title changed" / "Abstract changed" badge.
 - Versions are kept (SRS F11). Nobody can delete one, the supervisor and coordinator included. Each phase allows up to 20 versions, re-uploads included. At the cap, an upload is refused before the file is saved or scanned. Each student can try at most 30 uploads a minute, refused ones included (429).
-- PDFs with scripts, attached files (in the document or on a page), media (sound, movie, screen), 3D models or interactive forms are refused. A download name that isn't a plain `.pdf` name (hidden characters, another extension) is stored as `proposal.pdf`. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
+- PDFs with scripts, attached files (in the document or on a page), media (sound, movie, screen), 3D models or XFA forms are refused (plain fill-in fields are allowed; their actions are checked like any other). A download name that isn't a plain `.pdf` name (hidden characters, another extension) is stored as `proposal.pdf`. So are PDFs that run actions by themselves (page or hover actions, or an open action other than "go to a page"): links must only open when clicked.
 - Students see only their own theses. Only the thesis's group and its supervisors can download its versions, not the coordinator.
 - Uploads on the same thesis are locked against each other, so version numbers never clash.
 
 ### 8. Security
 
 - **Rate limiting** over a 60-second window (`backend/app/rate_limit.py`):
-  - `/api/auth/login`: 60 per IP, plus 10 failed tries per ID number from one IP and 100 across all IPs (so one password can't be guessed from many IPs). IPs the account logged in from before skip the all-IPs cap, so guessing can't lock the owner out of their usual devices.
+  - `/api/auth/login`: 60 per IP, plus 10 failed tries per ID number from one IP and 100 across all IPs (so one password can't be guessed from many IPs). IPs the account logged in from before skip the all-IPs cap, so guessing can't lock the owner out of their usual devices. A browser that logged in to an account before (its `tf_device` cookie) gets its own 60 for that account only; logins to any other account still count against the IP.
   - `/api/auth/register`: 30 per IP.
   - `/api/auth/verify-email` (and `/resend`): 60 per IP, plus login's per-account limits on the password.
+  - Wrong emailed codes (sign-up and password reset): 100 a day per IP, and 20 a day per sign-up email across sign-ups, so registering again for fresh tries or guessing many emails at once doesn't add up.
+  - Code emails (sign-up, resend, reset) to real addresses: 50 a day per IP, so nobody can use up the SMTP daily quota. `.test` addresses (Mailpit) don't count.
+  - **Forgot password?** does its work after the reply is sent, so the reply's timing can't tell which IDs have accounts.
   - Review comments and replies: 20 per user (each one emails everyone on the thesis).
   - Any other `/api/` path: 300 per logged-in user (per IP when not logged in), so users behind one shared IP don't block each other.
   - Over the limit returns `429` with a `Retry-After` header. Counters live in Redis, so they are shared by every backend process and survive restarts. Each process also counts in memory, so if Redis is down the app keeps working and limits still apply, and guesses made during the outage still count once Redis is back (Redis is retried every 10 seconds).

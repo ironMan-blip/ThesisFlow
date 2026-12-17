@@ -157,7 +157,7 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     assert client.put("/api/notifications/settings", headers=sup, json={"email_notifications": False}).json()["email_notifications"] is False
     upload(client, h)  # the supervisor's alert gets no email
     v = client.get("/api/proposals/mine", headers=h).json()["versions"][0]
-    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Read http://evil.example"})
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Read http://evil.example or bad.example/login in Section 3.2"})
     sup_id, student_id = me(client, sup)["id"], me(client, h)["id"]
     rows = db.scalars(select(EmailOutbox)).all()
     owners = {o.notification.user_id for o in rows}
@@ -187,8 +187,8 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     assert ("s@x.com", "New comment on General (v1)") in [(to(m), m["Subject"]) for m in sent]
     # Emails carry the alert's details, but from ThesisFlow's sender a link a user wrote is removed.
     texts = [m.get_body(("plain",)).get_content() for m in sent]
-    assert any("Read [link removed, see ThesisFlow]" in t for t in texts)
-    assert not any("evil.example" in m.as_string() for m in sent)
+    assert any("Read [link removed, see ThesisFlow] or [link removed, see ThesisFlow] in Section 3.2" in t for t in texts)
+    assert not any("evil.example" in m.as_string() or "bad.example" in m.as_string() for m in sent)
 
 
 def test_supervisor_request_and_meeting_reach_the_other_side(client, db):
@@ -224,9 +224,9 @@ def test_account_events_reach_the_user(client, db, monkeypatch):
 
     h = auth(client, db, "s@x.com")
     sid = me(client, h)["id"]
-    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.DELETION)
     client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
-    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.REASON)
+    client.post("/api/auth/me/deletion-request", headers=h, json=helpers.DELETION)
     client.post(f"/api/auth/deletion-requests/{sid}/approve", headers=coord)
     client.delete(f"/api/auth/deletion-requests/{sid}", headers=coord)
     assert _titles(client, h) == [

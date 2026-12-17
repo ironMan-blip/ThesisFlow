@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 
 class NotificationOut(BaseModel):
@@ -19,6 +19,16 @@ class NotificationsOut(BaseModel):
     items: list[NotificationOut]  # newest first, the latest ones only
     email_notifications: bool
     waiting: dict[str, int]  # open work per tool, e.g. {"theses": 2}: stays until done, read or not
+
+    @computed_field
+    @property
+    def waiting_total(self) -> int:
+        return sum(self.waiting.values())
+
+    @computed_field
+    @property
+    def badge(self) -> int:  # the bell's count: unread alerts plus open work
+        return self.unread + self.waiting_total
 
 
 class EmailSettingIn(BaseModel):

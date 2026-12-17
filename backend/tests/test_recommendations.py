@@ -7,7 +7,7 @@ from app.models.supervision import FacultyPaper, FacultyProfile
 from app.models.user import Role
 from app.services import paper_sources, research_service
 from app.services.paper_sources import Paper, SourceError
-from tests.helpers import REASON, auth, form_group, me
+from tests.helpers import DELETION, REASON, auth, form_group, me
 from tests.test_paper_sources import RELATED, UNRELATED, reply
 
 TOPIC = "Detecting plant leaf diseases from photographs with convolutional neural networks"
@@ -49,7 +49,7 @@ def test_a_topic_gets_supervisors_with_room_whose_research_is_closest(client, db
     client.put(f"/api/supervision/faculty/{pid(client, full)}/limit", headers=coord, json={"limit": 1})
     form_group(client, db, auth(client, db, "taken@x.com"), full)  # now full
     client.put(f"/api/supervision/faculty/{pid(client, plant)}/limit", headers=coord, json={"limit": 3})
-    assert client.post("/api/auth/me/deletion-request", headers=leaving, json=REASON).status_code == 200
+    assert client.post("/api/auth/me/deletion-request", headers=leaving, json=DELETION).status_code == 200
     assert client.post(f"/api/auth/deletion-requests/{pid(client, leaving)}/approve", headers=coord).status_code == 200
 
     res = suggest(client, s)

@@ -26,6 +26,8 @@ def make_pdf(change=None) -> bytes:
 
 PDF = make_pdf()
 REASON = {"reason": "I uploaded the wrong file by mistake and it holds private data."}
+# The owner's own deletion request: the reason and their password (every test account's is Password123).
+DELETION = {**REASON, "current_password": "Password123"}
 
 
 _id_numbers = count(50000000)

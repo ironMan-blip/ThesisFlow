@@ -36,8 +36,9 @@ MAX_EMAIL_ATTEMPTS = 5
 EMAIL_BATCH = 50
 # Set by main.py's email loop: wakes it to send at once (a verification code can't wait a minute). None in tests.
 on_queued: Callable[[], None] | None = None
-# A web address in text users wrote: alert emails show a note in its place (see send_emails).
-_LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+# A web address in text users wrote: alert emails show a note in its place (see send_emails). Bare domains too
+# ("evil.com/login"), as mail apps turn those into links. Also catches file names like "main.tex": the bell keeps them.
+_LINK = re.compile(r"(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+[^\W\d_]{2,}\b(?:[/?#:]\S*)?", re.IGNORECASE)
 
 
 def _now() -> datetime:

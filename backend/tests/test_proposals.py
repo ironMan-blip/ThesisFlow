@@ -196,7 +196,8 @@ def test_one_title_change_needs_the_supervisors_ok_within_3_days(client, db):
     change = body["title_change"]
     assert (change["title"], change["status"], body["can_request_title_change"], body["title"]) == ("b", "pending", False, "a")
     assert _ask_title(client, h, "c").status_code == 409  # one request at a time
-    assert client.get("/api/notifications", headers=sup).json()["waiting"] == {"theses": 1}
+    inbox = client.get("/api/notifications", headers=sup).json()
+    assert (inbox["waiting"], inbox["waiting_total"], inbox["badge"]) == ({"theses": 1}, 1, inbox["unread"] + 1)
     assert client.get("/api/theses", headers=sup).json()[0]["title_change_request"]["id"] == change["id"]
 
     url = f"/api/proposals/title-changes/{change['id']}"

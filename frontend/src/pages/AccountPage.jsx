@@ -14,6 +14,7 @@ export default function AccountPage() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [rules, setRules] = useState(null); // password rules from the API, as sign-up shows them
+  const [deletePassword, setDeletePassword] = useState("");
 
   useEffect(() => {
     api("/auth/signup-options").then(setRules).catch(() => {});
@@ -31,8 +32,9 @@ export default function AccountPage() {
 
   const requestDeletion = (reason) =>
     run("delete", async () => {
-      setMe(await api("/auth/me/deletion-request", { method: "POST", body: { reason } }));
+      setMe(await api("/auth/me/deletion-request", { method: "POST", body: { reason, current_password: deletePassword } }));
       setAsking(false);
+      setDeletePassword("");
     });
 
   return (
@@ -99,7 +101,7 @@ export default function AccountPage() {
             <p className="whitespace-pre-line text-amber-800">Reason: {me.deletion_reason}</p>
           </div>
         ) : (
-          <button onClick={() => { setError(null); setAsking(true); }} className="btn self-start text-red-700 hover:bg-red-50 hover:text-red-800">
+          <button onClick={() => { setError(null); setDeletePassword(""); setAsking(true); }} className="btn self-start text-red-700 hover:bg-red-50 hover:text-red-800">
             Request account deletion
           </button>
         )}
@@ -109,6 +111,11 @@ export default function AccountPage() {
         min={user.min_reason_chars} max={user.max_reason_chars} onCancel={() => setAsking(false)} onSubmit={requestDeletion}>
         <strong className="text-red-800">This can't be undone once it runs.</strong> If the coordinator approves, your account is
         deleted {user.deletion_days} days after that, unless they cancel it. You can keep using it until then.
+        <label className="fieldset mt-4 text-base-content">
+          Your password
+          <input type="password" required autoComplete="current-password" value={deletePassword}
+            onChange={(e) => setDeletePassword(e.target.value)} className="input w-full" />
+        </label>
       </ReasonDialog>
     </div>
   );

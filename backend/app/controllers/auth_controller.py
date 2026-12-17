@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.schemas.user import (
     VerifyEmailIn,
 )
 from app.config import settings
+from app import rate_limit
 from app.security import DEVICE_COOKIE, DEVICE_TTL, SESSION_COOKIE, create_device_token, device_account
 from app.services import auth_service
 
@@ -25,8 +26,8 @@ def signup_options():
 @router.post(
     "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)]
 )
-def register(data: UserCreate, db: Session = Depends(get_db)):
-    return auth_service.register(db, data)
+def register(request: Request, data: UserCreate, db: Session = Depends(get_db)):
+    return auth_service.register(db, data, _ip(request))
 
 
 def _ip(request: Request) -> str:
@@ -51,6 +52,8 @@ def login(
     # OAuth2 form uses "username"; we treat it as the 8-digit ID number.
     ip = _ip(request)
     device = device_account(request.cookies.get(DEVICE_COOKIE))
+    if device and (retry := rate_limit.login_hit(ip, device, form.username)):
+        raise rate_limit.too_many(retry)
     token = auth_service.login(db, form.username, form.password, ip, device)
     # Renewed on every login. HttpOnly and only sent to this route: page scripts never see it.
     response.set_cookie(
@@ -78,13 +81,16 @@ def change_password(
 
 
 @router.post("/password-reset", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
-def request_password_reset(data: PasswordResetRequestIn, db: Session = Depends(get_db)):
-    auth_service.request_password_reset(db, data.id_number)
+def request_password_reset(
+    request: Request, data: PasswordResetRequestIn, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    # After the reply is sent, so how long the reply takes can't tell which IDs have accounts.
+    background.add_task(auth_service.request_password_reset, db, data.id_number, _ip(request))
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
-def reset_password(data: PasswordResetIn, db: Session = Depends(get_db)):
-    auth_service.reset_password(db, data.id_number, data.code, data.new_password)
+def reset_password(request: Request, data: PasswordResetIn, db: Session = Depends(get_db)):
+    auth_service.reset_password(db, data.id_number, data.code, data.new_password, _ip(request))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

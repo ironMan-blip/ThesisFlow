@@ -15,12 +15,12 @@ from app.schemas.semester import (
 from app.services import progress_service
 
 STEP_METADATA: list[tuple[StepKey, str, str, str]] = [
-    ("form_group", "form_group_open", "Form Group", "Students can create groups, send invitations, and join or leave teams."),
-    ("pick_supervisor", "pick_supervisor_open", "Pick Supervisor", "Groups can request supervisors and add co-supervisors."),
+    ("form_group", "form_group_open", "Form group", "Students can create groups, send invitations, and join or leave teams."),
+    ("pick_supervisor", "pick_supervisor_open", "Pick supervisor", "Groups can request supervisors and add co-supervisors."),
     ("P1", "p1_open", "Pre-Thesis 1 (P1)", "P1 registration and P1 proposal submissions are active."),
     ("P2", "p2_open", "Pre-Thesis 2 (P2)", "P2 progress report uploads and submissions are active."),
     ("P3", "p3_open", "Final Thesis (P3)", "P3 final report uploads and submissions are active."),
-    ("defense", "defense_open", "Final Defense", "Defense scheduling and final defense evaluations are active."),
+    ("defense", "defense_open", "Final defense", "Defense scheduling and final defense evaluations are active."),
 ]
 
 STEP_TO_ATTR: dict[StepKey, str] = {key: attr for key, attr, _, _ in STEP_METADATA}
