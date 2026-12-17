@@ -48,9 +48,8 @@ export default function NotificationBell({ inbox, align = "left", className = ""
   }, [open]);
 
   if (!data) return null;
-  const waiting = Object.entries(data.waiting ?? {});
-  const pending = waiting.reduce((sum, [, n]) => sum + n, 0);
-  const badge = data.unread + pending;
+  const waiting = Object.entries(data.waiting);
+  const { badge, waiting_total: pending } = data;
   const write = (path, body) => api(path, { method: body ? "PUT" : "POST", body }).catch(() => {});
 
   const openItem = async (n) => {

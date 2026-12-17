@@ -13,7 +13,7 @@ const show = (data, refresh = vi.fn(), setData = vi.fn()) =>
 
 describe("NotificationBell (F14)", () => {
   it("shows the unread count and the list", () => {
-    show({ unread: 1, items: [item(), item({ id: 2, title: "Old one", read: true })], email_notifications: true });
+    show({ unread: 1, badge: 1, waiting_total: 0, waiting: {}, items: [item(), item({ id: 2, title: "Old one", read: true })], email_notifications: true });
     fireEvent.click(screen.getByLabelText("Notifications, 1 unread"));
     expect(screen.getByText("P1 is due in 3 days")).toBeTruthy();
     expect(screen.getByText("Old one")).toBeTruthy();
@@ -22,7 +22,7 @@ describe("NotificationBell (F14)", () => {
   it("marks an alert read when opened", async () => {
     const refresh = vi.fn();
     api.mockResolvedValue(null);
-    show({ unread: 1, items: [item()], email_notifications: true }, refresh);
+    show({ unread: 1, badge: 1, waiting_total: 0, waiting: {}, items: [item()], email_notifications: true }, refresh);
     fireEvent.click(screen.getByLabelText("Notifications, 1 unread"));
     fireEvent.click(screen.getByText("P1 is due in 3 days"));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -31,9 +31,9 @@ describe("NotificationBell (F14)", () => {
 
   it("saves the email setting", async () => {
     const setData = vi.fn();
-    const next = { unread: 0, items: [], email_notifications: false };
+    const next = { unread: 0, badge: 0, waiting_total: 0, waiting: {}, items: [], email_notifications: false };
     api.mockResolvedValue(next);
-    show({ unread: 0, items: [], email_notifications: true }, vi.fn(), setData);
+    show({ unread: 0, badge: 0, waiting_total: 0, waiting: {}, items: [], email_notifications: true }, vi.fn(), setData);
     fireEvent.click(screen.getByLabelText("Notifications"));
     expect(screen.getByText("You're all caught up.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Email me these too"));
@@ -42,7 +42,7 @@ describe("NotificationBell (F14)", () => {
   });
 
   it("keeps open work in the badge and a waiting list, even with every alert read", () => {
-    show({ unread: 0, items: [item({ read: true })], email_notifications: true, waiting: { deletion_requests: 2 } });
+    show({ unread: 0, badge: 2, waiting_total: 2, items: [item({ read: true })], email_notifications: true, waiting: { deletion_requests: 2 } });
     const bell = screen.getByLabelText("Notifications, 2 waiting for you");
     expect(bell.textContent).toContain("2");
     fireEvent.click(bell);
