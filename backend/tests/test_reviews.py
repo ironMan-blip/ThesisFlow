@@ -245,3 +245,12 @@ def test_comments_and_replies_are_rate_limited_per_user(client, db, monkeypatch)
     assert r.status_code == 429 and "Retry-After" in r.headers
     assert client.post(url, headers=sup, json={"section": "general", "body": "Four"}).status_code == 429
     assert client.post(replies, headers=h, json={"body": "The student has their own"}).status_code == 204
+
+
+def test_a_pasted_no_break_space_in_a_comment_is_a_space(client, db):
+    h, sup = supervised_student(client, db, "s@x.com")
+    upload(client, h)
+    v = _latest(client, h)
+    res = client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Use\u00a0MNIST"})
+    assert res.status_code == 204
+    assert _latest(client, h)["threads"][0]["comments"][0]["body"] == "Use MNIST"

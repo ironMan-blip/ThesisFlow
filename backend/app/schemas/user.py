@@ -8,6 +8,7 @@ from app.config import settings
 from app.models.milestone import Phase
 from app.models.user import DELETION_DAYS, VERIFY_MINUTES, Role
 from app.passwords import MAX_PASSWORD, MIN_PASSWORD, PASSWORD_HINT, check_strength
+from app.text import plain
 
 
 # A reason in a sentence or more, never a single word: every delete is explained, by whoever asks for it.
@@ -55,6 +56,7 @@ class DeletionReasonIn(BaseModel):
     @classmethod
     def visible_reason(cls, v: str) -> str:
         # Same rule as names and comments: 20 zero-width or control characters must not count as a reason.
+        v = plain(v)
         if not any(c.isalnum() for c in v) or not all(c.isprintable() or c in "‌‍\n\t" for c in v):
             raise ValueError("Reason must contain letters and no hidden or control characters")
         return v
@@ -102,6 +104,7 @@ class UserCreate(BaseModel):
     @classmethod
     def visible_name(cls, v: str) -> str:
         # strip() keeps zero-width and control characters, so "​" or "A\nB" would pass as a name.
+        v = plain(v)
         if not any(c.isalpha() for c in v) or not all(c.isprintable() or c in "‌‍" for c in v):
             raise ValueError("Name must contain letters and no hidden or control characters")
         return v

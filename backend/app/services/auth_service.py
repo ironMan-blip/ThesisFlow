@@ -47,6 +47,7 @@ def _send_code(db: Session, user: User, now: datetime) -> None:
         f"Your ThesisFlow verification code is {code}. Enter it on the sign-up page to activate your account. "
         f"It works until {notification_service.dhaka(user.request_expires_at)}.\n\n"
         "If you didn't sign up for ThesisFlow, ignore this email: without the code nobody can use your address.",
+        expires_at=user.request_expires_at,
     )
     db.commit()
 
@@ -327,6 +328,7 @@ def request_password_reset(db: Session, id_number: str, ip: str) -> None:
         db, user.email, user.full_name, f"{RESET_SUBJECT}: {code}",
         f"Your ThesisFlow password reset code is {code}. It works for {RESET_MINUTES} minutes.\n\n"
         "If you didn't ask to reset your password, ignore this email: your password stays the same.",
+        expires_at=now + RESET_WINDOW,
     )
     db.commit()
 

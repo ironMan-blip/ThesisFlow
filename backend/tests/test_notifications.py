@@ -303,3 +303,15 @@ def test_codes_go_out_before_a_backlog_of_alerts(client, db, monkeypatch):
     sent = fake_smtp(monkeypatch)
     notification_service.send_emails(db)
     assert [m["Subject"] for m in sent] == ["Your code", "Alert 0", "Alert 1"]
+
+
+def test_a_code_email_past_its_end_is_dropped_not_sent_late(client, db, monkeypatch):
+    # Servers down until the code expired: sending it then would only fail on the page.
+    now = datetime.now(timezone.utc)
+    notification_service.email_without_account(db, "old@x.com", "Old", "Old code", expires_at=now - timedelta(seconds=1))
+    notification_service.email_without_account(db, "new@x.com", "New", "New code", expires_at=now + timedelta(minutes=5))
+    db.commit()
+    sent = fake_smtp(monkeypatch)
+    notification_service.send_emails(db)
+    assert [m["Subject"] for m in sent] == ["New code"]
+    assert db.scalars(select(EmailOutbox)).all() == []

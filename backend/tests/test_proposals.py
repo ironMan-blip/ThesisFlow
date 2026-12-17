@@ -506,3 +506,18 @@ def test_title_set_while_the_file_was_saved_is_checked(client, db, monkeypatch):
 
     monkeypatch.setattr(proposal_service, "_save_pdf", save_then_change)
     assert _upload_as(client, h, "Old").status_code == 422
+
+
+def test_pasted_no_break_spaces_read_as_spaces(client, db):
+    # Word and PDFs paste U+00A0 and soft hyphens; they aren't hidden characters to refuse.
+    h = student(client, db, "s@x.com")
+    res = upload(client, h, title="Deep\u00a0learning", abstract="About\u202fit,\u2028really pro\u00adcessed")
+    assert res.status_code == 201
+    v = res.json()["versions"][0]
+    assert (v["title"], v["abstract"]) == ("Deep learning", "About it,\nreally processed")
+    assert upload(client, h, title="Deep learning", abstract="About it,\nreally processed").status_code == 201
+
+
+def test_a_windows_path_keeps_only_the_file_name(client, db):
+    h = student(client, db, "s@x.com")
+    assert upload(client, h, name="C:\\Users\\me\\thesis.pdf").json()["versions"][0]["original_filename"] == "thesis.pdf"

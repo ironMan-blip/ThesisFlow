@@ -179,10 +179,12 @@ def _message(
     return msg
 
 
-def email_without_account(db: Session, email: str, name: str, subject: str, body: str | None = None) -> None:
+def email_without_account(
+    db: Session, email: str, name: str, subject: str, body: str | None = None, expires_at: datetime | None = None
+) -> None:
     """Queue an email for someone with no account to hold an alert: a sign-up's verification code, its rejection or
-    expiry. Sent as soon as the caller commits."""
-    db.add(EmailOutbox(to_email=email, to_name=name[:200], subject=subject[:200], body=body))
+    expiry. Sent as soon as the caller commits. expires_at: a code's end; not sent by then, it is dropped."""
+    db.add(EmailOutbox(to_email=email, to_name=name[:200], subject=subject[:200], body=body, expires_at=expires_at))
     if on_queued is not None:
         event.listen(db, "after_commit", lambda _: on_queued(), once=True)
 
@@ -268,7 +270,11 @@ def send_emails(db: Session) -> None:
     # shortcut: a crash between the server accepting and the commit resends that one email; rare enough to accept.
     waiting = (EmailOutbox.sent_at.is_(None)) & (EmailOutbox.attempts < MAX_EMAIL_ATTEMPTS)
     # A direct email no server took in all its tries: keep no address (or code) of someone who has no account.
-    db.execute(delete(EmailOutbox).where(EmailOutbox.notification_id.is_(None), EmailOutbox.attempts >= MAX_EMAIL_ATTEMPTS))
+    # A code past its end is dropped too: sent late it would only fail on the page.
+    db.execute(delete(EmailOutbox).where(
+        EmailOutbox.notification_id.is_(None),
+        (EmailOutbox.attempts >= MAX_EMAIL_ATTEMPTS) | (EmailOutbox.expires_at <= _now()),
+    ))
     db.commit()
     mailer = _Mailer(_servers(), _fake_server())
     # Direct emails (sign-up and reset codes, which expire) first: a backlog of alerts must not hold them up.

@@ -52,5 +52,7 @@ class EmailOutbox(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A code's email: when the code stops working. Still unsent by then (servers down), it is dropped, never sent late.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     notification: Mapped[Notification | None] = relationship(back_populates="email")
