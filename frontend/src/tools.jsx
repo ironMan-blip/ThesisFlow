@@ -71,3 +71,19 @@ export const TOOLS = {
     icon: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   },
 };
+
+// How the sidebar and dashboard group the tools a user has. "account" sits in the sidebar footer instead;
+// a tool listed in no section shows under "More", so a new tool never goes missing.
+export const SECTIONS = [
+  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "meetings", "expenses"]],
+  ["Team and research", ["teammates", "suggestions", "research_profile", "novelty"]],
+  ["Administration", ["accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget"]],
+];
+
+export function sectionsFor(tools) {
+  const listed = SECTIONS.flatMap(([, keys]) => keys);
+  const more = tools.filter((k) => k !== "account" && !listed.includes(k));
+  return [...SECTIONS, ["More", more]]
+    .map(([label, keys]) => [label, keys.filter((k) => tools.includes(k))])
+    .filter(([, keys]) => keys.length);
+}

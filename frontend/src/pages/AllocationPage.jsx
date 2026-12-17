@@ -72,10 +72,10 @@ export default function AllocationPage() {
       ) : (
         <>
           <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
-              <div>
-                <h2 className="font-semibold">Supervisors and limits</h2>
-                <p className="mt-1 text-sm text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-zinc-900">Supervisors and limits</h2>
+                <p className="mt-0.5 text-sm text-zinc-500">
                   {data.default_limit === null ? "No default limit: supervisors are not limited unless you set one for them." : `Default: ${data.default_limit} groups per supervisor.`}
                 </p>
               </div>
@@ -89,16 +89,21 @@ export default function AllocationPage() {
             {data.supervisors.length === 0 ? (
               <EmptyState icon={ICONS.file} title="No supervisors yet">Approved faculty members appear here.</EmptyState>
             ) : (
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {data.supervisors.map((s) => (
-                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-                    <div className="min-w-0 space-y-1">
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                    <div className="min-w-0 space-y-1.5">
                       <Person user={s} />
-                      <p className={`text-sm tabular-nums ${s.full ? "font-medium text-amber-800" : "text-zinc-500"}`}>
-                        {s.load} {s.limit === null ? (s.load === 1 ? "group" : "groups") : `of ${s.limit} groups`}{s.full && " · full"}
-                        {s.asked > 0 && ` · ${s.asked} waiting for their answer`}
-                        {s.has_override && " · own limit"}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:pl-13">
+                        {s.limit !== null && (
+                          <progress className={`progress h-1.5 w-20 ${s.full ? "progress-warning" : "progress-primary"}`} value={s.load} max={s.limit} aria-hidden="true" />
+                        )}
+                        <p className={`text-sm tabular-nums ${s.full ? "font-medium text-amber-800" : "text-zinc-500"}`}>
+                          {s.load} {s.limit === null ? (s.load === 1 ? "group" : "groups") : `of ${s.limit} groups`}{s.full && " · full"}
+                          {s.asked > 0 && ` · ${s.asked} waiting for their answer`}
+                          {s.has_override && " · own limit"}
+                        </p>
+                      </div>
                     </div>
                     <LimitForm id={personName(s)} current={s.has_override ? s.limit : null} placeholder={s.limit ?? "No limit"} busy={busy === `limit-${s.id}`}
                       onSave={(limit) => act(`limit-${s.id}`, `/supervision/faculty/${s.id}/limit`, { method: "PUT", body: { limit } }, `${personName(s)}'s limit set to ${limit}.`)}
@@ -110,27 +115,32 @@ export default function AllocationPage() {
           </section>
 
           <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
-            <div className="border-b border-zinc-200 px-6 py-4">
-              <h2 className="font-semibold">Queue</h2>
-              <p className="mt-1 text-sm text-zinc-500">Groups no supervisor could take, oldest first.</p>
-            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-zinc-900">Queue</h2>
+                <p className="mt-0.5 text-sm text-zinc-500">Groups no supervisor could take, oldest first.</p>
+              </div>            </div>
             {data.queue.length === 0 ? (
               <EmptyState icon={ICONS.check} title="The queue is empty">Groups appear here when none of their choices can take them.</EmptyState>
             ) : (
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {data.queue.map((q) => (
-                  <li key={q.thesis_id} className="space-y-3 px-6 py-5">
-                    <div>
-                      <p className="font-medium">{q.group_name ?? "Unnamed group"} <span className="text-sm font-normal text-zinc-500">· since {when(q.requested_at)}</span></p>
+                  <li key={q.thesis_id} className="space-y-4 px-5 py-5">
+                    <div className="min-w-0">
+                      <p className="font-medium text-zinc-900">{q.group_name ?? "Unnamed group"} <span className="text-sm font-normal text-zinc-500">· since {when(q.requested_at)}</span></p>
                       <p className="mt-1 text-sm text-zinc-600">{q.members.map(personName).join(", ")}</p>
                     </div>
-                    <ol className="space-y-1 text-sm text-zinc-600">
+                    <ol className="divide-y divide-zinc-200/70 rounded-lg bg-zinc-50 text-sm text-zinc-600 ring-1 ring-zinc-200/70">
                       {q.choices.map((c) => (
-                        <li key={c.rank}>{c.rank}. {c.supervisor ? personName(c.supervisor) : "Account deleted"} <span className="text-zinc-500">({STATE[c.state]}{c.state === "skipped" && c.note ? `: ${c.note}` : ""})</span></li>
+                        <li key={c.rank} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5">
+                          <span className="w-4 tabular-nums text-zinc-400">{c.rank}.</span>
+                          <span className="font-medium text-zinc-800">{c.supervisor ? personName(c.supervisor) : "Account deleted"}</span>
+                          <span className="text-zinc-500">({STATE[c.state]}{c.state === "skipped" && c.note ? `: ${c.note}` : ""})</span>
+                        </li>
                       ))}
                     </ol>
-                    <form onSubmit={(e) => { e.preventDefault(); place(q); }} className="flex flex-wrap items-end gap-2">
-                      <label className="fieldset min-w-56">
+                    <form onSubmit={(e) => { e.preventDefault(); place(q); }} className="grid items-end gap-3 sm:grid-cols-[minmax(0,24rem)_auto] sm:justify-start">
+                      <label className="fieldset min-w-0">
                         Place with
                         <select required value={picked[q.thesis_id] ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [q.thesis_id]: e.target.value }))} className="select w-full">
                           <option value="" disabled>{roomy.length ? "Choose a supervisor with room" : "No supervisor has room"}</option>
@@ -148,24 +158,24 @@ export default function AllocationPage() {
           </section>
 
           <section className="card bg-base-100 shadow-xs ring-1 ring-base-300 overflow-hidden">
-            <div className="border-b border-zinc-200 px-6 py-4">
-              <h2 className="font-semibold">Allocation log</h2>
-              <p className="mt-1 text-sm text-zinc-500">The last {data.log.length} steps, newest first.</p>
+            <div className="border-b border-base-300 px-5 py-4">
+              <h2 className="font-semibold text-zinc-900">Allocation log</h2>
+              <p className="mt-0.5 text-sm text-zinc-500">The last {data.log.length} steps, newest first.</p>
             </div>
             {data.log.length === 0 ? (
               <EmptyState icon={ICONS.file} title="Nothing yet">Every supervisor request step is recorded here.</EmptyState>
             ) : (
-              <ul className="divide-y divide-zinc-100 text-sm">
+              <ul className="divide-y divide-base-300 text-sm">
                 {data.log.map((e) => (
-                  <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 px-6 py-3">
-                    <span className="min-w-0 break-words">
+                  <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-3">
+                    <span className="min-w-0 break-words text-zinc-700">
                       <span className="font-medium">{e.group_name || "A group"}</span>
                       {" "}{EVENT[e.event] ?? e.event}
                       {e.supervisor && e.event !== "requested" && <>: {personName(e.supervisor)}</>}
                       {e.detail && <span className="text-zinc-500"> ({e.detail})</span>}
                       {e.actor && e.event === "placed" && <span className="text-zinc-500"> by {personName(e.actor)}</span>}
                     </span>
-                    <span className="tabular-nums text-zinc-500">{when(e.created_at)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-zinc-500">{when(e.created_at)}</span>
                   </li>
                 ))}
               </ul>

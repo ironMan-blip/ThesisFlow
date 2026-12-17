@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
-import { QUIET_DANGER, Alerts, ConfirmDialog, EmptyState, GroupName, Skeleton, PageHeader } from "../components/ui";
+import { QUIET_DANGER, Alerts, ConfirmDialog, EmptyState, GroupName, Icon, ICONS, Skeleton, PageHeader } from "../components/ui";
 import { fromDhakaInput, personName, toDhakaInput, when } from "../format";
 import { TOOLS } from "../tools";
 import { useAction } from "../useAction";
@@ -31,15 +31,15 @@ function Attendance({ m, thesis }) {
 
 function MeetingCard({ m, data, canEdit, busy, onEdit, onRemove, onToggle }) {
   return (
-    <li className="px-6 py-5">
+    <li className="px-5 py-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-medium">{when(m.held_at)}</h3>
+        <div className="min-w-0">
+          <h3 className="font-semibold tabular-nums text-zinc-900">{when(m.held_at)}</h3>
           {m.recorded_by && <p className="mt-0.5 text-xs text-zinc-500">Recorded by {personName(m.recorded_by)}</p>}
         </div>
         {canEdit && (
-          <div className="flex gap-2">
-            <button onClick={() => onEdit(m)} className="btn btn-sm">Edit</button>
+          <div className="flex gap-1">
+            <button onClick={() => onEdit(m)} className="btn btn-ghost btn-sm">Edit</button>
             <button onClick={() => onRemove(m)} className={QUIET_DANGER}>Remove</button>
           </div>
         )}
@@ -47,17 +47,17 @@ function MeetingCard({ m, data, canEdit, busy, onEdit, onRemove, onToggle }) {
       <div className="mt-3"><Attendance m={m} thesis={data.thesis} /></div>
       <p className="mt-3 whitespace-pre-wrap break-words text-sm text-zinc-700">{m.notes}</p>
       {m.tasks.length > 0 && (
-        <div className="mt-4">
-          <p className="text-sm font-medium text-zinc-700">Tasks</p>
-          <ul className="mt-1 space-y-1.5">
+        <div className="mt-4 rounded-lg bg-zinc-50 px-4 py-3 ring-1 ring-zinc-200/70 ring-inset">
+          <p className="text-xs font-medium text-zinc-500">Tasks</p>
+          <ul className="mt-2 space-y-2">
             {m.tasks.map((t) => (
               <li key={t.id} className="flex items-start gap-2.5 text-sm">
                 <input type="checkbox" checked={t.done} disabled={!canEdit || busy === `task-${t.id}`}
                   onChange={(e) => onToggle(t, e.target.checked)} aria-label={`Done: ${t.description}`}
-                  className="mt-0.5 size-4 rounded border-zinc-300 text-teal-700 focus:ring-teal-600" />
-                <span className={t.done ? "text-zinc-400 line-through" : "text-zinc-800"}>
+                  className="checkbox checkbox-sm checkbox-primary mt-px" />
+                <span className={`min-w-0 break-words ${t.done ? "text-zinc-400 line-through" : "text-zinc-800"}`}>
                   {t.description}
-                  {t.due_at && <span className="ml-2 text-xs text-zinc-500">due {when(t.due_at)}</span>}
+                  {t.due_at && <span className="ml-2 whitespace-nowrap text-xs tabular-nums text-zinc-500">due {when(t.due_at)}</span>}
                 </span>
               </li>
             ))}
@@ -94,43 +94,46 @@ function MeetingForm({ data, meeting, saving, onSubmit, onCancel }) {
   };
 
   const check = (name, label, on) => (
-    <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" name={name} defaultChecked={on} className="size-4 rounded border-zinc-300 text-teal-700 focus:ring-teal-600" />
+    <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-800">
+      <input type="checkbox" name={name} defaultChecked={on} className="checkbox checkbox-sm checkbox-primary" />
       {label}
     </label>
   );
 
   return (
-    <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-6 lg:col-span-2">
-      <h2 className="font-semibold">{meeting ? "Edit meeting" : "Log a meeting"}</h2>
+    <form onSubmit={submit} className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300 lg:col-span-2">
+      <div className="border-b border-base-300 px-5 py-4">
+        <h2 className="font-semibold text-zinc-900">{meeting ? "Edit meeting" : "Log a meeting"}</h2>
+      </div>
+      <div className="space-y-5 p-5">
       <div className="grid grid-cols-2 gap-3">
-        <label className="fieldset">
+        <label className="fieldset py-0">
           Date
           <input name="held_date" type="date" required max={todayDhaka()} defaultValue={held.slice(0, 10)} className="input w-full" />
         </label>
-        <label className="fieldset">
+        <label className="fieldset py-0">
           Time
           <input name="held_time" type="time" required defaultValue={held.slice(11)} className="input w-full" />
         </label>
       </div>
-      <fieldset>
-        <legend className="text-xs">Who came</legend>
-        <div className="mt-1.5 space-y-1.5">
+      <fieldset className="fieldset py-0">
+        <legend className="fieldset-legend pt-0 font-normal">Who came</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
           {check("supervisor_attended", "Supervisor", meeting?.supervisor_attended ?? true)}
           {check("student_attended", "Student", meeting?.student_attended ?? true)}
           {hasCo && check("co_supervisor_attended", "Co-supervisor", meeting?.co_supervisor_attended ?? false)}
         </div>
       </fieldset>
-      <label className="fieldset">
+      <label className="fieldset py-0">
         Notes
         <textarea name="notes" required rows={5} maxLength={data.max_notes_chars} defaultValue={meeting?.notes}
           placeholder="What was discussed and decided" className="textarea w-full resize-y" />
       </label>
-      <div>
-        <span className="text-xs">Tasks for the student</span>
-        <ul className="mt-1.5 space-y-2">
+      <div className="fieldset py-0">
+        <span>Tasks for the student</span>
+        <ul className="space-y-2 empty:hidden">
           {tasks.map((t) => (
-            <li key={t.key} className="space-y-1.5 rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200/70 ring-inset">
+            <li key={t.key} className="space-y-2 rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200/70 ring-inset">
               <input value={t.description} onChange={(e) => patch(t.key, { description: e.target.value })}
                 maxLength={data.max_task_chars} aria-label="Task" placeholder="What to do" className="input w-full" />
               <div className="flex items-center gap-2">
@@ -143,15 +146,16 @@ function MeetingForm({ data, meeting, saving, onSubmit, onCancel }) {
           ))}
         </ul>
         {tasks.length < data.max_tasks && (
-          <button type="button" className="btn mt-2 btn-sm"
+          <button type="button" className="btn btn-sm w-fit"
             onClick={() => setTasks((ts) => [...ts, { key: `n${nextKey.current++}`, id: null, description: "", due: "" }])}>
             Add a task
           </button>
         )}
       </div>
-      <div className="flex gap-2">
-        {meeting && <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>}
-        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : meeting ? "Save changes" : "Log meeting"}</button>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-base-300 bg-zinc-50/60 px-5 py-3">
+        {meeting && <button type="button" onClick={onCancel} className="btn">Cancel</button>}
+        <button disabled={saving} className="btn btn-primary">{saving ? "Saving…" : meeting ? "Save changes" : "Log meeting"}</button>
       </div>
     </form>
   );
@@ -237,8 +241,8 @@ export default function MeetingsPage() {
       />
 
       {!isStudent && theses?.length > 0 && (
-        <div className="max-w-md space-y-2">
-          <label className="fieldset">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+          <label className="fieldset w-full max-w-md py-0">
             Thesis
             <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
               {theses.map((t) => (
@@ -250,13 +254,17 @@ export default function MeetingsPage() {
           </label>
           {/* A select's options can't show a hover card, so the chosen group gets one here. */}
           {theses.find((t) => t.id === thesisId) && (
-            <p className="text-sm text-zinc-500">Group <GroupName thesis={theses.find((t) => t.id === thesisId)} /></p>
+            <p className="pb-2.5 text-sm text-zinc-500">Group <GroupName thesis={theses.find((t) => t.id === thesisId)} /></p>
           )}
         </div>
       )}
 
       <Alerts error={error} notice={notice} />
-      {data?.log_block && <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 ring-1 ring-zinc-200/70 ring-inset">{data.log_block}.</p>}
+      {data?.log_block && (
+        <p className="alert alert-soft">
+          <Icon className="mt-px size-4">{ICONS.info}</Icon><span>{data.log_block}.</span>
+        </p>
+      )}
 
       {noTheses ? (
         <section className="card bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.meetings.icon} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
@@ -267,9 +275,9 @@ export default function MeetingsPage() {
               onSubmit={save} onCancel={() => setEditing(null)} />
           )}
           <section className={`card bg-base-100 shadow-xs ring-1 ring-base-300 ${canEdit ? "lg:col-span-3" : "lg:col-span-5"}`}>
-            <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-              <h2 className="font-semibold">Meeting log</h2>
-              {data?.meetings.length > 0 && <span className="text-sm tabular-nums text-zinc-500">{data.meetings.length} total</span>}
+            <div className="flex items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+              <h2 className="font-semibold text-zinc-900">Meeting log</h2>
+              {data?.meetings.length > 0 && <span className="badge badge-sm badge-soft tabular-nums">{data.meetings.length} total</span>}
             </div>
             {!data ? (
               <Skeleton row="h-20 rounded-lg" />
@@ -278,7 +286,7 @@ export default function MeetingsPage() {
                 {isStudent ? "Meetings with your supervisor will appear here." : "Logged meetings will appear here, newest first."}
               </EmptyState>
             ) : (
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {data.meetings.map((m) => (
                   <MeetingCard key={m.id} m={m} data={data} canEdit={canEdit} busy={busy} onEdit={setEditing}
                     onRemove={setRemoving} onToggle={toggle} />

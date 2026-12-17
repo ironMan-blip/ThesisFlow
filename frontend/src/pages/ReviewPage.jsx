@@ -46,18 +46,20 @@ export default function ReviewPage() {
       ) : (
         <ul className="space-y-4">
           {board.theses.map((t) => (
-            <li key={t.id} className="card bg-base-100 shadow-xs ring-1 ring-base-300 p-6">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold tabular-nums">{t.code ?? "No thesis ID yet"}</h2>
-                {reviewer && <GroupName thesis={t} />}
+            <li key={t.id} className="card bg-base-100 shadow-xs ring-1 ring-base-300">
+              <div className="border-b border-base-300 px-5 py-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h2 className="font-semibold tabular-nums text-zinc-900">{t.code ?? "No thesis ID yet"}</h2>
+                  {reviewer && <span className="text-sm text-zinc-600"><GroupName thesis={t} /></span>}
+                </div>
+                {t.title && <p className="mt-0.5 break-words text-sm text-zinc-500">{t.title}</p>}
               </div>
-              {t.title && <p className="mt-1 text-sm font-medium">{t.title}</p>}
-              <ul className="mt-4 divide-y divide-zinc-100 border-t border-zinc-100">
+              <ul className="divide-y divide-base-300">
                 {t.versions.map((v) => (
-                  <li key={v.id} className="space-y-2 py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                  <li key={v.id} className={`px-5 py-5 ${v.is_latest ? "" : "bg-zinc-50/40"}`}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <VersionInfo v={v} />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <ReviewBadge v={v} />
                         <button onClick={() => get(v)} className="btn btn-sm">Download</button>
                       </div>
