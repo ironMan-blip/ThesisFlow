@@ -35,7 +35,7 @@ export default function ExtensionsPage() {
   return (
     <div className="space-y-8">
       <PageHeader title="Deadline extensions" intro={INTRO[user.role]} help={data && [
-        `A group can ask for up to ${data.max_days} more days, one request at a time.`,
+        `A group can ask for up to ${data.max_days} more days, one request at a time. A deadline can be extended only once.`,
         "If the coordinator approves, the days count from the group's due date, or from the approval if that has passed.",
         "Only that group's deadline moves. Requests still open at the semester rollover lapse.",
       ]} />

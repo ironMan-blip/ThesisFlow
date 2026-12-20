@@ -1,7 +1,8 @@
 """Deadline extensions (F15). A group member asks for up to MAX_EXTENSION_DAYS more days on the group's phase deadline,
 the group's supervisor gives an opinion (support or not, with a note), then the coordinator approves or rejects.
-Approval moves only that group's due date (progress_service.extend). One open request per group at a time; open
-requests lapse at the semester rollover."""
+Approval moves only that group's due date (progress_service.extend). One open request per group at a time, and one
+approved extension per deadline, so the rollover (which waits for a running one) is held up by MAX_EXTENSION_DAYS at
+most; open requests lapse at the semester rollover."""
 
 from datetime import datetime, timezone
 
@@ -10,6 +11,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.extension import OPEN, ExtensionRequest, ExtensionState
+from app.models.semester import Semester
 from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.extension import ExtensionIn, ExtensionOut, ExtensionsOut
@@ -36,7 +38,15 @@ def _block(db: Session, thesis: Thesis | None) -> str | None:
         return f"Your group has no {phase} deadline this semester"
     if s.submitted_at is not None:
         return f"Your group already submitted {phase}"
+    if s.group_milestone is not None and s.group_milestone.extended_due_at is not None:
+        return f"Your group already got an extension on its {phase} deadline"
     return None
+
+
+def _hold_semester(db: Session) -> None:
+    """Share-lock the current semester, which the rollover locks first: an ask or decision and a rollover then run one
+    after the other, so a request can't slip past lapse_open, nor an approval past the rollover's running-extension check."""
+    db.scalar(select(Semester).order_by(Semester.id.desc()).limit(1).with_for_update(read=True))
 
 
 def _open(db: Session, thesis_id: int) -> ExtensionRequest | None:
@@ -83,6 +93,7 @@ def overview(db: Session, user: User) -> ExtensionsOut:
 
 
 def ask(db: Session, user: User, data: ExtensionIn) -> ExtensionsOut:
+    _hold_semester(db)
     if user.thesis_id is not None:
         db.get(Thesis, user.thesis_id, with_for_update=True)  # two members asking at once: the second sees the first
     if block := _ask_block(db, user):
@@ -123,6 +134,7 @@ def give_opinion(db: Session, user: User, request_id: int, supports: bool, note:
 
 
 def decide(db: Session, user: User, request_id: int, approve: bool) -> ExtensionsOut:
+    _hold_semester(db)  # after a rollover that ran first, the request is lapsed and _locked refuses it
     r = _locked(db, request_id, ExtensionState.coordinator)
     thesis = db.get(Thesis, r.thesis_id, with_for_update=True)
     if approve:

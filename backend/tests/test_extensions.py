@@ -60,8 +60,9 @@ def test_ask_opinion_decide_moves_only_this_groups_deadline(client, db):
     new_due = datetime.fromisoformat(p1(client, s)["due_at"])
     assert abs(new_due - (due + timedelta(days=5))) < timedelta(seconds=1)
     assert datetime.fromisoformat(p1(client, other)["due_at"]) == due
-    # Decided, so the group may ask again.
-    assert client.get("/api/extensions", headers=s).json()["can_ask"] is True
+    # One approved extension per deadline: no stacking past MAX_EXTENSION_DAYS.
+    assert client.get("/api/extensions", headers=s).json()["ask_block"] == "Your group already got an extension on its P1 deadline"
+    assert ask(client, s).status_code == 409
 
 
 def test_rejection_keeps_deadline_and_blocks(client, db):
@@ -76,6 +77,7 @@ def test_rejection_keeps_deadline_and_blocks(client, db):
     client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": False})
     assert client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": False}).json()["requests"][0]["state"] == "rejected"
     assert datetime.fromisoformat(p1(client, s)["due_at"]) == due
+    assert client.get("/api/extensions", headers=s).json()["can_ask"] is True  # a rejection uses up nothing
 
     # Once submitted there is nothing to extend.
     assert upload(client, s).status_code == 201
