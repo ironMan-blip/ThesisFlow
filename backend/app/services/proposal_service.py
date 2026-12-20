@@ -35,7 +35,9 @@ def _upload_block(
         return "Form a thesis group first: choose a supervisor on the Thesis page", s
     if user.phase is None:  # the group's phase; none once the thesis is completed
         return "Your thesis is complete", s
-    if not semester_service.is_phase_open(db, user.phase):
+    extended = s.group_milestone is not None and s.group_milestone.extended_due_at is not None
+    # An approved extension (F15) is this group's own deadline: it may upload until it ends, phase closed or not.
+    if not extended and not semester_service.is_phase_open(db, user.phase):
         return f"{user.phase.value} is currently closed by the coordinator", s
     if thesis.status == ThesisStatus.pending:
         return "Your supervisor has not accepted your thesis group yet", s

@@ -34,10 +34,6 @@ def _block(db: Session, thesis: Thesis | None) -> str | None:
         return f"The {phase} deadline isn't set yet"
     if thesis.frozen_at is not None:
         return "Your group is frozen after missing its deadline"
-    semester = progress_service.current_semester(db)
-    if semester is not None and not semester.is_phase_open(thesis.phase):
-        # Uploads are refused while it is closed, so more time would only freeze the group again.
-        return f"Uploads for {phase} are closed by the coordinator right now"
     if not progress_service.held_to(thesis, s.closes_at):
         return f"Your group has no {phase} deadline this semester"
     if s.submitted_at is not None:

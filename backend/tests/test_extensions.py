@@ -108,18 +108,18 @@ def test_open_requests_lapse_at_rollover(client, db):
     assert client.get("/api/extensions", headers=sup).json()["requests"][0]["state"] == "lapsed"
 
 
-def test_no_extension_into_a_closed_phase(client, db):
-    # Uploads are refused while the phase is closed, so more time there would only freeze the group again.
+def test_approved_extension_uploads_while_phase_closed(client, db):
+    # The extension is the group's own deadline: closing the phase stops everyone else, not them.
     coord = auth(client, db, "c@x.com", Role.coordinator)
     s, sup = supervised_student(client, db, "s@x.com")
+    other, _ = supervised_student(client, db, "o@x.com")
     close_registration(db)
     set_due(db, datetime.now(timezone.utc) - timedelta(days=3))  # missed: grace is over, so P1 can be closed
     rid = ask(client, s).json()["requests"][0]["id"]
     client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": True})
     assert client.patch("/api/semesters/current/steps/P1", headers=coord, json={"is_open": False}).status_code == 200
 
-    res = client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True})
-    assert res.status_code == 409 and "closed" in res.json()["detail"]
-    assert client.get("/api/extensions", headers=s).json()["ask_block"] == "Your group already has a request waiting for a decision"
-    client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": False})
-    assert client.get("/api/extensions", headers=s).json()["ask_block"] == "Uploads for P1 are closed by the coordinator right now"
+    assert client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True}).status_code == 200
+    assert client.get("/api/proposals/mine", headers=s).json()["upload_block"] is None
+    assert upload(client, s).status_code == 201
+    assert upload(client, other).status_code == 409  # no extension: still shut out
