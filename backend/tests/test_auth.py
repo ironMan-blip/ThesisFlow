@@ -11,7 +11,7 @@ from app.config import Settings, settings
 from app.database import get_db
 from app.main import app
 from app.models.notification import EmailOutbox
-from app.models.user import Role, User
+from app.models.user import SIGNUP_HOLD, Role, User
 from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_account, hash_password
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
@@ -205,16 +205,45 @@ def test_a_verified_sign_up_is_an_account_that_cant_be_registered_again(client, 
 
 def test_an_unverified_sign_up_cant_squat_an_id_or_initials(client, db):
     # Someone without the owner's inbox signs up with their ID and initials under another email, and re-registers
-    # each time it lapses. The real owner's sign-up replaces it instead of waiting forever.
+    # each time it lapses. Once its hold is over, the real owner's sign-up replaces it instead of waiting forever.
     squat = register(client, email="squat@bracu.ac.bd", role="faculty", initials="MMR", password="Squatter123").json()["id"]
+    db.get(User, squat).created_at -= SIGNUP_HOLD
+    db.commit()
     r = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR")
     assert r.status_code == 201 and db.get(User, squat) is None
     assert verify(client).status_code == 200
     assert verify(client, password="Squatter123").status_code == 401  # the squatter's sign-up is gone
-    # A sign-up still waiting for the same email's code is kept: replacing it would give a code guesser fresh tries.
+    # A sign-up still waiting for the same email's code is kept during its hold: replacing it at once would give a
+    # code guesser fresh tries, and its own password doesn't change that.
     assert register(client, email="s@g.bracu.ac.bd", id_number="33333333").status_code == 201
     r = register(client, email="s@g.bracu.ac.bd", id_number="44444444")
     assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
+
+
+def test_a_waiting_sign_up_cant_be_knocked_out_during_its_hold(client, db):
+    # The owner registers and waits for the code; someone else registers the same ID (or initials) under another email.
+    owner = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR").json()["id"]
+    for other in ({"id_number": "12345678", "initials": "ZZ"}, {"id_number": "87654321", "initials": "MMR"}):
+        r = register(client, email="x@bracu.ac.bd", role="faculty", password="Squatter123", **other)
+        assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
+    assert db.get(User, owner) is not None
+    # The same victim email from another ID is held too, and freed once the hold is over.
+    r = register(client, email="owner@bracu.ac.bd", id_number="87654321", role="faculty", initials="QQ", password="Squatter123")
+    assert r.status_code == 409
+    db.get(User, owner).created_at -= SIGNUP_HOLD
+    db.commit()
+    r = register(client, email="owner@bracu.ac.bd", id_number="87654321", role="faculty", initials="QQ", password="Squatter123")
+    assert r.status_code == 201
+    db.expire_all()
+    assert db.get(User, owner) is None
+
+
+def test_a_typo_in_the_email_can_be_fixed_at_once_with_the_same_password(client, db):
+    typo = register(client, email="ownr@g.bracu.ac.bd").json()["id"]
+    assert register(client, email="owner@g.bracu.ac.bd").status_code == 201  # same ID and password
+    db.expire_all()
+    assert db.get(User, typo) is None
+    assert verify(client).status_code == 200
 
 
 def test_register_rejects_bad_email_and_weak_password(client):

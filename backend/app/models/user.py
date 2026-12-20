@@ -29,6 +29,10 @@ ROLE_TOOLS = {
 # Fixed from registering, so asking for new codes can't keep it alive (or keep guessing) forever.
 VERIFY_WINDOW = timedelta(minutes=30)
 VERIFY_MINUTES = VERIFY_WINDOW // timedelta(minutes=1)
+# A waiting sign-up can't be replaced by someone else's for this long, so its owner has time to enter the code before
+# anyone can knock it out by registering the same ID, email or initials. Its own password replaces it at once (a typo).
+SIGNUP_HOLD = timedelta(minutes=10)
+SIGNUP_HOLD_MINUTES = SIGNUP_HOLD // timedelta(minutes=1)
 # Wrong codes a sign-up may enter in all; then it waits out VERIFY_WINDOW. A 6-digit code allows 1 in 100,000 odds.
 MAX_WRONG_CODES = 10
 # A new code can be asked for this long after the last one.

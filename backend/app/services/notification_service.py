@@ -38,7 +38,11 @@ EMAIL_BATCH = 50
 on_queued: Callable[[], None] | None = None
 # A web address in text users wrote: alert emails show a note in its place (see send_emails). Bare domains too
 # ("evil.com/login"), as mail apps turn those into links. Also catches file names like "main.tex": the bell keeps them.
-_LINK = re.compile(r"(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+[^\W\d_]{2,}\b(?:[/?#:]\S*)?", re.IGNORECASE)
+# Dots include the full-width and ideographic ones ("evil。com"), which browsers read as "."; bare IPv4 addresses too.
+_LINK = re.compile(
+    r"(?:https?://|www[.。．｡])\S+|\b(?:[\w-]+[.。．｡])+[^\W\d_]{2,}\b(?:[/?#:]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}\b(?:[/?#:]\S*)?",
+    re.IGNORECASE,
+)
 
 
 def _now() -> datetime:
