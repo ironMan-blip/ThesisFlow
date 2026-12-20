@@ -51,7 +51,7 @@ def test_register_login_me(client, db):
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["role"] == "student"
-    assert me.json()["tools"] == ["thesis", "teammates", "suggestions", "proposal", "review", "deadlines", "meetings", "work_log", "rubrics", "expenses", "novelty", "account"]
+    assert me.json()["tools"] == ["thesis", "teammates", "suggestions", "proposal", "review", "deadlines", "extensions", "meetings", "work_log", "rubrics", "expenses", "novelty", "account"]
     assert me.json()["phase"] is None  # the phase is the thesis group's: none before a thesis
 
 

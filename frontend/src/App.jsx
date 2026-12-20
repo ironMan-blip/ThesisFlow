@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import AccountPage from "./pages/AccountPage";
 import AccountsPage from "./pages/AccountsPage";
 import DeadlinePage from "./pages/DeadlinePage";
+import ExtensionsPage from "./pages/ExtensionsPage";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/expense-budget" element={<ExpenseBudgetPage />} />
         <Route path="/deadlines" element={<DeadlinePage />} />
+        <Route path="/extensions" element={<ExtensionsPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/deletion-requests" element={<DeletionRequestsPage />} />
         <Route path="/restart-requests" element={<RestartRequestsPage />} />

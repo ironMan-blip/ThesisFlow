@@ -25,7 +25,7 @@ from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.schemas.notification import NotificationsOut
-from app.services import expense_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
+from app.services import expense_service, extension_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
 
 log = logging.getLogger(__name__)
 
@@ -340,6 +340,7 @@ def waiting(db: Session, user: User) -> dict[str, int]:
             "theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user),
             "expenses": expense_service.count_pending(db, user),
             "novelty": novelty_service.count_unread(db, user),
+            "extensions": extension_service.count_waiting(db, user),
         }
     elif user.role == Role.student:
         counts = {"thesis": group_service.count_invitations(db, user), "novelty": novelty_service.count_unread(db, user)}
@@ -348,6 +349,7 @@ def waiting(db: Session, user: User) -> dict[str, int]:
         counts = {
             "deletion_requests": db.scalar(select(func.count(User.id)).where(pending_deletion)),
             "restart_requests": progress_service.count_restarts(db),
+            "extensions": extension_service.count_waiting(db, user),
         }
     return {tool: n for tool, n in counts.items() if n}
 

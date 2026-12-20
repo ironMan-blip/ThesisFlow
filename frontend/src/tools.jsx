@@ -21,6 +21,10 @@ export const TOOLS = {
     to: "/deadlines", title: "Deadlines", text: "P1, P2 and P3 due dates, grace time and countdowns.",
     icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   },
+  extensions: {
+    to: "/extensions", title: "Deadline extensions", text: "Ask for more time on a phase deadline; the supervisor gives an opinion and the coordinator decides.",
+    icon: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6M19 5l1.5 1.5" /></>,
+  },
   meetings: {
     to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
@@ -83,7 +87,7 @@ export const TOOLS = {
 // How the sidebar and dashboard group the tools a user has. "account" sits in the sidebar footer instead;
 // a tool listed in no section shows under "More", so a new tool never goes missing.
 const SECTIONS = [
-  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "meetings", "work_log", "rubrics", "expenses"]],
+  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "extensions", "meetings", "work_log", "rubrics", "expenses"]],
   ["Team and research", ["teammates", "suggestions", "research_profile", "novelty"]],
   ["Administration", ["accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget"]],
 ];
