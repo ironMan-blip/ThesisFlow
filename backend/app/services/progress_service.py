@@ -318,7 +318,10 @@ def advance_phases(db: Session, now: datetime | None = None) -> dict[str, int]:
             _withdraw_co_supervisor(thesis)
             result["frozen"] += 1
         elif s.submitted_at is None:
-            continue  # nothing due this semester: same phase again
+            if not (s.closes_at and now <= s.closes_at):
+                # No deadline running (never set, or closed before the phase started): the new semester's applies.
+                thesis.deadline_semester_id = None
+            continue  # same phase again
         elif thesis.phase in NEXT_PHASE:
             thesis.phase, thesis.phase_started_at, thesis.deadline_semester_id = NEXT_PHASE[thesis.phase], now, None
             result["advanced"] += 1
