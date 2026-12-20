@@ -61,7 +61,7 @@ export default function ReviewPage() {
                       <VersionInfo v={v} />
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <ReviewBadge v={v} />
-                        <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                        <button onClick={() => get(v)} aria-label={`Download ${t.code ?? "proposal"} v${v.version_no}`} className="btn btn-sm">Download</button>
                       </div>
                     </div>
                     <Review v={v} board={board} run={run} busy={busy} reload={load} />

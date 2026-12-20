@@ -132,7 +132,7 @@ export default function ProposalPage() {
                     <VersionInfo v={v} abstract />
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <ReviewBadge v={v} />
-                      <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                      <button onClick={() => get(v)} aria-label={`Download v${v.version_no}`} className="btn btn-sm">Download</button>
                     </div>
                   </div>
                 </li>
