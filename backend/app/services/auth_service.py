@@ -113,7 +113,7 @@ def create_user(
     except IntegrityError:
         # A parallel sign-up took the same email, ID number or initials after the checks above.
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email, ID number or initials already registered, try again")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email, ID number or initials already registered, try again") from None
     db.refresh(user)
     return user
 

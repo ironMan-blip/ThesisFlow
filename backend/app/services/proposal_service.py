@@ -249,7 +249,7 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         db.rollback()
         keep_new_file = False
         if isinstance(exc, IntegrityError):
-            raise HTTPException(status.HTTP_409_CONFLICT, "Another upload happened at the same time, try again")
+            raise HTTPException(status.HTTP_409_CONFLICT, "Another upload happened at the same time, try again") from None
         raise
     finally:
         if not keep_new_file:

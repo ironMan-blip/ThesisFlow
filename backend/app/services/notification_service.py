@@ -56,7 +56,14 @@ def dhaka(at: datetime) -> str:
 def notify(db: Session, users, title: str, body: str, link: str | None = None, dedupe_key: str | None = None) -> None:
     """Queue an alert for each user (None and repeats skipped), plus an email for those who keep emails on.
     With dedupe_key, a user who already got that key gets nothing. The caller commits."""
-    for user in {u.id: u for u in users if u is not None}.values():
+    targets = {u.id: u for u in users if u is not None}
+    if dedupe_key is not None and targets:
+        # Reminders re-run every minute: skip those already sent in one query, not a failed insert per user.
+        for got in db.scalars(select(Notification.user_id).where(
+            Notification.dedupe_key == dedupe_key, Notification.user_id.in_(targets)
+        )):
+            del targets[got]
+    for user in targets.values():
         n = Notification(user_id=user.id, title=title[:200], body=body, link=link, dedupe_key=dedupe_key)
         if user.email_notifications:
             n.email = EmailOutbox()
