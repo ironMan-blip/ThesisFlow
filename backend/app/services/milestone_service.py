@@ -97,6 +97,9 @@ def set_registration(db: Session, data: RegistrationIn) -> None:
     """Coordinator: one semester's P1 registration window. Groups already registered stay registered."""
     if data.closes_at <= data.opens_at:
         raise HTTPException(422, "P1 registration must close after it opens")
+    if data.closes_at <= datetime.now(timezone.utc):
+        # A window already over (a mistyped year) would silently shut registration; set_milestone refuses past ends too.
+        raise HTTPException(422, "P1 registration must close in the future")
     semester = _locked_semester(db, data.semester_id)
     if semester is None:
         raise HTTPException(422, "Pick the semester this registration is for")

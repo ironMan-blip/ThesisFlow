@@ -227,7 +227,10 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             abstract=abstract,
             # Fall back to a plain name for "..", a non-.pdf name, or hidden characters: a right-to-left override
             # makes "x‮fdp.exe" show as "xexe.pdf" but download as an .exe.
-            original_filename=name if _visible(name, "") and name.lower().endswith(".pdf") else "proposal.pdf",
+            # A leading dot (".pdf") would save as a hidden file.
+            original_filename=(
+                name if _visible(name, "") and name.lower().endswith(".pdf") and not name.startswith(".") else "proposal.pdf"
+            ),
             stored_filename=stored,
             size_bytes=size,
             uploaded_by_id=user.id,
