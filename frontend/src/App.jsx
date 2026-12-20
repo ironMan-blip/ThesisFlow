@@ -19,6 +19,8 @@ import ExpenseBudgetPage from "./pages/ExpenseBudgetPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import MeetingsPage from "./pages/MeetingsPage";
 import TeammatesPage from "./pages/TeammatesPage";
+import WorkLogPage from "./pages/WorkLogPage";
+import RubricsPage from "./pages/RubricsPage";
 
 export default function App() {
   return (
@@ -32,6 +34,8 @@ export default function App() {
         <Route path="/proposal" element={<ProposalPage />} />
         <Route path="/review" element={<ReviewPage />} />
         <Route path="/meetings" element={<MeetingsPage />} />
+        <Route path="/work-log" element={<WorkLogPage />} />
+        <Route path="/rubrics" element={<RubricsPage />} />
         <Route path="/allocation" element={<AllocationPage />} />
         <Route path="/novelty" element={<NoveltyAlertsPage />} />
         <Route path="/suggestions" element={<SupervisorSuggestPage />} />
