@@ -8,17 +8,17 @@ import { useAction } from "../useAction";
 
 function RubricTable({ rubric }) {
   return (
-    <ul className="divide-y divide-zinc-100">
+    <ul className="divide-y divide-base-300">
       {rubric.criteria.map((c) => (
-        <li key={c.id} className="flex items-start justify-between gap-4 px-6 py-4">
+        <li key={c.id} className="flex items-start justify-between gap-4 px-5 py-4">
           <div className="min-w-0">
             <p className="font-medium">{c.name}</p>
             {c.description && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-zinc-600">{c.description}</p>}
           </div>
-          <span className="badge shrink-0 bg-teal-50 tabular-nums text-teal-800 ring-teal-600/20">{c.weight}%</span>
+          <span className="badge badge-soft badge-primary shrink-0 tabular-nums">{c.weight}%</span>
         </li>
       ))}
-      <li className="flex items-center justify-between px-6 py-3 text-sm">
+      <li className="flex items-center justify-between bg-zinc-50/60 px-5 py-3 text-sm">
         <span className="font-medium text-zinc-700">Total</span>
         <span className="tabular-nums font-medium">{rubric.total_weight}%</span>
       </li>
@@ -48,30 +48,30 @@ function RubricEditor({ rubric, data, saving, onSave, onCancel }) {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5 p-6">
+    <form onSubmit={submit} className="space-y-5 p-5">
       <ul className="space-y-3">
         {rows.map((r, i) => (
-          <li key={r.key} className="space-y-2 rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200/70 ring-inset">
+          <li key={r.key} className="space-y-2 rounded-xl bg-zinc-50 p-3 ring-1 ring-base-300 ring-inset">
             <div className="flex gap-2">
               <input value={r.name} onChange={(e) => patch(r.key, { name: e.target.value })} maxLength={data.max_name_chars}
-                required aria-label={`Criterion ${i + 1} name`} placeholder="Criterion, e.g. Method" className="input mt-0" />
+                required aria-label={`Criterion ${i + 1} name`} placeholder="Criterion, e.g. Method" className="input w-full" />
               <div className="relative w-28 shrink-0">
                 <input value={r.weight} onChange={(e) => patch(r.key, { weight: e.target.value })} type="number" min="1"
                   max={data.required_total} step="1" required aria-label={`Criterion ${i + 1} weight in percent`}
-                  placeholder="Weight" className="input mt-0 pr-7" />
+                  placeholder="Weight" className="input w-full pr-7" />
                 <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-sm text-zinc-500">%</span>
               </div>
             </div>
             <textarea value={r.description} onChange={(e) => patch(r.key, { description: e.target.value })} rows={2}
               maxLength={data.max_description_chars} aria-label={`Criterion ${i + 1} description (optional)`}
-              placeholder="What the panel looks for (optional)" className="input mt-0 resize-y" />
+              placeholder="What the panel looks for (optional)" className="textarea w-full resize-y" />
             <button type="button" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-              disabled={rows.length === 1} className="btn-ghost-danger px-3 py-1.5">Remove criterion</button>
+              disabled={rows.length === 1} className="btn btn-ghost btn-sm text-zinc-600 hover:bg-red-50 hover:text-red-700 focus-visible:text-red-700">Remove criterion</button>
           </li>
         ))}
       </ul>
       {rows.length < data.max_criteria && (
-        <button type="button" className="btn-secondary px-3 py-1.5"
+        <button type="button" className="btn btn-sm"
           onClick={() => setRows((rs) => [...rs, { key: `n${nextKey.current++}`, name: "", description: "", weight: "" }])}>
           Add a criterion
         </button>
@@ -80,8 +80,8 @@ function RubricEditor({ rubric, data, saving, onSave, onCancel }) {
         Total: {total}% of {data.required_total}%
       </p>
       <div className="flex gap-2">
-        <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>
-        <button disabled={saving} className="btn-primary flex-1">{saving ? "Saving…" : "Save rubric"}</button>
+        <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>
+        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : "Save rubric"}</button>
       </div>
     </form>
   );
@@ -141,12 +141,12 @@ export default function RubricsPage() {
       />
       <Alerts error={error} notice={notice} />
 
-      <div role="tablist" aria-label="Phase" className="flex gap-2">
+      <div role="tablist" aria-label="Phase" className="tabs tabs-box w-fit bg-zinc-200/60">
         {["P1", "P2", "P3"].map((p) => {
           const r = data?.rubrics.find((x) => x.phase === p);
           return (
             <button key={p} role="tab" aria-selected={p === phase} onClick={() => pick(p)}
-              className={p === phase ? "btn-primary" : "btn-secondary"}>
+              className={`tab gap-1.5 ${p === phase ? "tab-active font-medium" : ""}`}>
               {p}
               {r && !r.is_set && <span className="text-xs font-normal opacity-70">not set</span>}
               {user.phase === p && <span className="text-xs font-normal opacity-80">· your phase</span>}
@@ -155,8 +155,8 @@ export default function RubricsPage() {
         })}
       </div>
 
-      <section className="card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4">
+      <section className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
           <div>
             <h2 className="font-semibold">{phase} rubric</h2>
             {rubric?.is_set && (
@@ -168,8 +168,8 @@ export default function RubricsPage() {
           </div>
           {data?.can_edit && rubric && !editing && (
             <div className="flex gap-2">
-              <button onClick={() => setEditing(true)} className="btn-secondary px-3 py-1.5">{rubric.is_set ? "Edit" : "Make rubric"}</button>
-              {rubric.is_set && <button onClick={() => setRemoving(true)} className="btn-ghost-danger px-3 py-1.5">Remove</button>}
+              <button onClick={() => setEditing(true)} className="btn btn-sm">{rubric.is_set ? "Edit" : "Make rubric"}</button>
+              {rubric.is_set && <button onClick={() => setRemoving(true)} className="btn btn-ghost btn-sm text-zinc-600 hover:bg-red-50 hover:text-red-700 focus-visible:text-red-700">Remove</button>}
             </div>
           )}
         </div>

@@ -28,14 +28,14 @@ function QuietBadge({ note }) {
 function QuietAlert({ rows, onOpen }) {
   if (!rows?.length) return null;
   return (
-    <section className="card border-l-4 border-amber-400">
-      <div className="border-b border-zinc-200 px-6 py-4">
-        <h2 className="font-semibold">Gone quiet</h2>
+    <section className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-amber-300/80">
+      <div className="border-b border-amber-200 bg-amber-50/70 px-5 py-4">
+        <h2 className="font-semibold text-amber-950">Gone quiet</h2>
         <p className="mt-1 text-sm text-zinc-600">These members have logged no work for a while.</p>
       </div>
-      <ul className="divide-y divide-zinc-100">
+      <ul className="divide-y divide-base-300">
         {rows.map((q) => (
-          <li key={`${q.thesis_id}-${q.student.id}`} className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+          <li key={`${q.thesis_id}-${q.student.id}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div className="min-w-0">
               <p className="font-medium">{personName(q.student)} <span className="text-sm font-normal text-zinc-500">· {q.thesis_code}</span></p>
               <p className="mt-0.5 text-sm text-zinc-600">
@@ -43,7 +43,7 @@ function QuietAlert({ rows, onOpen }) {
                 {q.last_logged_week ? ` · last log: week of ${day(q.last_logged_week, true)}` : " · nothing logged yet"}
               </p>
             </div>
-            <button onClick={() => onOpen(q.thesis_id)} className="btn-secondary px-3 py-1.5">View log</button>
+            <button onClick={() => onOpen(q.thesis_id)} className="btn btn-sm">View log</button>
           </li>
         ))}
       </ul>
@@ -53,14 +53,14 @@ function QuietAlert({ rows, onOpen }) {
 
 function Members({ data }) {
   return (
-    <section className="card">
-      <div className="border-b border-zinc-200 px-6 py-4">
+    <section className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300">
+      <div className="border-b border-base-300 px-5 py-4">
         <h2 className="font-semibold">Members</h2>
         <p className="mt-1 text-sm text-zinc-600">A member is flagged after {data.quiet_weeks} whole weeks with nothing logged.</p>
       </div>
-      <ul className="divide-y divide-zinc-100">
+      <ul className="divide-y divide-base-300">
         {data.members.map((m) => (
-          <li key={m.student.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+          <li key={m.student.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div className="min-w-0">
               <p className="font-medium">{personName(m.student)}</p>
               <p className="mt-0.5 text-sm text-zinc-500">
@@ -89,14 +89,14 @@ function LogForm({ data, entry, saving, onSubmit, onCancel }) {
   };
 
   return (
-    <form onSubmit={submit} className="card space-y-5 p-6 lg:col-span-2">
+    <form onSubmit={submit} className="card space-y-5 bg-base-100 shadow-xs ring-1 ring-base-300 p-6 lg:col-span-2">
       <h2 className="font-semibold">{entry ? "Edit entry" : "Log your week"}</h2>
       {entry ? (
         <p className="text-sm text-zinc-600">Week of <strong className="font-medium">{weekLabel(entry.week_start, entry.week_end)}</strong></p>
       ) : (
-        <label className="label">
+        <label className="fieldset">
           Week
-          <select name="week_of" required className="input" defaultValue={data.missing_weeks[0]}>
+          <select name="week_of" required className="select w-full" defaultValue={data.missing_weeks[0]}>
             {data.missing_weeks.map((w) => (
               <option key={w} value={w}>
                 {weekLabel(w, addDays(w, 6))}{w === data.current_week_start ? " (this week)" : ""}
@@ -105,19 +105,19 @@ function LogForm({ data, entry, saving, onSubmit, onCancel }) {
           </select>
         </label>
       )}
-      <label className="label">
+      <label className="fieldset">
         Hours worked
         <input name="hours" type="number" required min={data.hours_step} max={data.max_hours} step={data.hours_step}
-          defaultValue={entry?.hours} placeholder="e.g. 12.5" className="input" />
+          defaultValue={entry?.hours} placeholder="e.g. 12.5" className="input w-full" />
       </label>
-      <label className="label">
+      <label className="fieldset">
         What you did
         <textarea name="description" required rows={5} maxLength={data.max_description_chars} defaultValue={entry?.description}
-          placeholder="Reading, writing, experiments, meetings…" className="input resize-y" />
+          placeholder="Reading, writing, experiments, meetings…" className="textarea w-full resize-y" />
       </label>
       <div className="flex gap-2">
-        {entry && <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>}
-        <button disabled={saving} className="btn-primary flex-1">{saving ? "Saving…" : entry ? "Save changes" : "Add entry"}</button>
+        {entry && <button type="button" onClick={onCancel} className="btn flex-1">Cancel</button>}
+        <button disabled={saving} className="btn btn-primary flex-1">{saving ? "Saving…" : entry ? "Save changes" : "Add entry"}</button>
       </div>
     </form>
   );
@@ -125,7 +125,7 @@ function LogForm({ data, entry, saving, onSubmit, onCancel }) {
 
 function LogRow({ log, showWho, onEdit, onRemove }) {
   return (
-    <li className="px-6 py-5">
+    <li className="px-5 py-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-medium">{weekLabel(log.week_start, log.week_end)}</h3>
@@ -135,11 +135,11 @@ function LogRow({ log, showWho, onEdit, onRemove }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="badge bg-teal-50 tabular-nums text-teal-800 ring-teal-600/20">{hoursLabel(log.hours)}</span>
+          <span className="badge badge-soft badge-primary tabular-nums">{hoursLabel(log.hours)}</span>
           {log.can_edit && (
             <>
-              <button onClick={() => onEdit(log)} className="btn-secondary px-3 py-1.5">Edit</button>
-              <button onClick={() => onRemove(log)} className="btn-ghost-danger px-3 py-1.5">Remove</button>
+              <button onClick={() => onEdit(log)} className="btn btn-sm">Edit</button>
+              <button onClick={() => onRemove(log)} className="btn btn-ghost btn-sm text-zinc-600 hover:bg-red-50 hover:text-red-700 focus-visible:text-red-700">Remove</button>
             </>
           )}
         </div>
@@ -234,9 +234,9 @@ export default function WorkLogPage() {
       {!isStudent && <QuietAlert rows={quiet} onOpen={setThesisId} />}
 
       {!isStudent && theses?.length > 0 && (
-        <label className="label block max-w-md">
+        <label className="fieldset max-w-md">
           Thesis
-          <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="input">
+          <select value={thesisId ?? ""} onChange={(e) => setThesisId(Number(e.target.value))} className="select w-full">
             {theses.map((t) => {
               const flagged = quiet?.some((q) => q.thesis_id === t.id);
               return (
@@ -256,9 +256,9 @@ export default function WorkLogPage() {
       )}
 
       {noTheses ? (
-        <section className="card"><EmptyState icon={TOOLS.work_log.icon} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
+        <section className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.work_log.icon} title="No theses yet">Thesis groups appear here once a supervisor accepts them.</EmptyState></section>
       ) : isStudent && data && !data.thesis ? (
-        <section className="card"><EmptyState icon={TOOLS.work_log.icon} title="No thesis group yet">Once your supervisor accepts your group, you can log your weekly work here.</EmptyState></section>
+        <section className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300"><EmptyState icon={TOOLS.work_log.icon} title="No thesis group yet">Once your supervisor accepts your group, you can log your weekly work here.</EmptyState></section>
       ) : (
         <>
           {data?.members.length > 0 && <Members data={data} />}
@@ -267,8 +267,8 @@ export default function WorkLogPage() {
               <LogForm key={`${editing?.id ?? "new"}-${formKey}`} data={data} entry={editing} saving={busy === "save"}
                 onSubmit={save} onCancel={() => setEditing(null)} />
             )}
-            <section className={`card ${canAdd ? "lg:col-span-3" : "lg:col-span-5"}`}>
-              <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+            <section className={`card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300 ${canAdd ? "lg:col-span-3" : "lg:col-span-5"}`}>
+              <div className="flex items-center justify-between border-b border-base-300 px-5 py-4">
                 <h2 className="font-semibold">Weekly entries</h2>
                 {data?.logs.length > 0 && <span className="text-sm tabular-nums text-zinc-500">{data.logs.length} total</span>}
               </div>
@@ -279,7 +279,7 @@ export default function WorkLogPage() {
                   {isStudent ? "Your weekly entries will appear here." : "Weekly entries will appear here, newest first."}
                 </EmptyState>
               ) : (
-                <ul className="divide-y divide-zinc-100">
+                <ul className="divide-y divide-base-300">
                   {data.logs.map((l) => (
                     <LogRow key={l.id} log={l} showWho={!isStudent} onEdit={edit} onRemove={setRemoving} />
                   ))}

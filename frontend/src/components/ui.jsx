@@ -30,8 +30,13 @@ export const ICONS = {
 
 export function Logo({ light = false }) {
   return (
-    <span className={`flex items-center gap-2 text-[15px] font-semibold tracking-tight ${light ? "text-white" : "text-zinc-900"}`}>
-      <span className={`grid size-7 place-items-center rounded-lg text-[13px] font-bold ${light ? "bg-white text-teal-800" : "bg-teal-700 text-white shadow-xs shadow-teal-900/20"}`}>T</span>
+    <span className={`flex items-center gap-2.5 text-[15px] font-semibold tracking-tight ${light ? "text-white" : "text-zinc-900"}`}>
+      <span className={`grid size-8 place-items-center rounded-[10px] ${light ? "bg-white/10 text-white ring-1 ring-white/20" : "bg-gradient-to-b from-teal-600 to-teal-800 text-white shadow-sm shadow-teal-900/25 ring-1 ring-teal-900/10"}`}>
+        {/* Open book with a rising line: a thesis moving through its phases. */}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[18px]" aria-hidden="true">
+          <path d="M3 6.5c3-1.5 6-1.5 9 .5 3-2 6-2 9-.5V19c-3-1.5-6-1.5-9 .5-3-2-6-2-9-.5z" /><path d="M12 7v12.5" />
+        </svg>
+      </span>
       ThesisFlow
     </span>
   );
@@ -40,17 +45,19 @@ export function Logo({ light = false }) {
 // `intro` is one short line; `help` (a list of rules) folds away under "How this works" so pages open uncluttered.
 export function PageHeader({ title, intro, help }) {
   return (
-    <div className="border-b border-zinc-200 pb-6">
-      <h1 className="text-2xl font-semibold text-zinc-900 sm:text-[1.75rem] sm:leading-9">{title}</h1>
-      {intro && <p className="mt-1.5 max-w-2xl text-[15px] text-zinc-500">{intro}</p>}
+    <div>
+      <h1 className="text-[1.625rem] font-semibold leading-8 tracking-tight text-zinc-900 sm:text-[1.875rem] sm:leading-9">{title}</h1>
+      {intro && <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-zinc-500">{intro}</p>}
       {help && (
         <details className="group mt-4 max-w-2xl text-sm">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-teal-700 transition-colors hover:text-teal-900 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-            <Icon className="size-4">{ICONS.info}</Icon>How this works
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[13px] font-medium text-zinc-700 shadow-xs ring-1 ring-base-300 transition hover:text-zinc-900 hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none group-open:bg-zinc-900 group-open:text-white group-open:ring-zinc-900 [&::-webkit-details-marker]:hidden">
+            <Icon className="size-4 text-teal-600 group-open:text-teal-300">{ICONS.info}</Icon>How this works
             <Icon className="size-3.5 transition-transform group-open:rotate-90">{ICONS.chevron}</Icon>
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 rounded-lg bg-zinc-100/70 py-3.5 pr-4 pl-8 text-zinc-600 marker:text-zinc-400 motion-safe:animate-in motion-safe:fade-in">
-            {help.map((line) => <li key={line}>{line}</li>)}
+          <ul className="mt-3 space-y-2 rounded-box bg-white p-4 text-zinc-600 shadow-xs ring-1 ring-base-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1">
+            {help.map((line) => (
+              <li key={line} className="flex gap-2.5"><span className="mt-2 size-1.5 shrink-0 rounded-full bg-teal-600/70" aria-hidden="true" />{line}</li>
+            ))}
           </ul>
         </details>
       )}
@@ -90,7 +97,7 @@ export function Alerts({ error, notice, floating = false, onDismiss }) {
 
 export function Avatar({ user, className = "size-10 text-sm" }) {
   return (
-    <span className={`grid shrink-0 place-items-center rounded-full bg-teal-50 font-semibold text-teal-800 ring-1 ring-teal-700/10 ${className}`} aria-hidden="true">
+    <span className={`grid shrink-0 place-items-center rounded-full bg-gradient-to-b from-teal-50 to-teal-100 font-semibold text-teal-800 ring-1 ring-teal-700/10 ${className}`} aria-hidden="true">
       {user.monogram}
     </span>
   );
@@ -145,7 +152,7 @@ export function GroupName({ thesis }) {
 export function EmptyState({ icon = ICONS.inbox, title, children }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <span className="grid size-11 place-items-center rounded-xl bg-white text-zinc-500 shadow-xs ring-1 ring-zinc-200"><Icon>{icon}</Icon></span>
+      <span className="grid size-12 place-items-center rounded-2xl bg-gradient-to-b from-zinc-50 to-zinc-100 text-zinc-500 shadow-xs ring-1 ring-zinc-200/80"><Icon>{icon}</Icon></span>
       <p className="mt-4 font-medium text-zinc-900">{title}</p>
       {children && <p className="mt-1 max-w-sm text-sm text-zinc-500">{children}</p>}
     </div>

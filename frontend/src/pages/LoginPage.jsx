@@ -89,19 +89,21 @@ export default function LoginPage() {
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <aside className="relative hidden overflow-hidden bg-teal-900 p-12 text-teal-50 lg:flex lg:flex-col lg:justify-between">
+      <aside className="relative hidden overflow-hidden bg-gradient-to-br from-teal-800 via-teal-900 to-teal-950 p-12 text-teal-50 lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(255_255_255/0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgb(255_255_255/0.06)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_at_top_right,black,transparent_70%)]" aria-hidden="true" />
         <div className="pointer-events-none absolute -right-32 -top-32 size-[28rem] rounded-full bg-teal-700/40 blur-3xl" aria-hidden="true" />
         <div className="pointer-events-none absolute -bottom-40 -left-24 size-[24rem] rounded-full bg-teal-950/60 blur-3xl" aria-hidden="true" />
         <div className="relative"><Logo light /></div>
         <div className="relative max-w-md">
           <h2 className="text-3xl font-semibold leading-tight tracking-tight text-balance text-white xl:text-4xl">Your thesis, from proposal to final phase.</h2>
-          <ul className="mt-8 space-y-4 border-t border-white/10 pt-8 text-sm text-teal-100/90">
+          <p className="mt-4 text-[15px] leading-relaxed text-teal-100/80">One place for groups, supervisors and the coordinator to move a thesis through P1, P2 and P3.</p>
+          <ul className="mt-10 space-y-3 text-sm text-teal-50">
             {[
               "Upload proposal versions and keep every past draft.",
               "See P1, P2 and P3 deadlines with live countdowns.",
               "Coordinators manage accounts and deadlines in one place.",
             ].map((t) => (
-              <li key={t} className="flex gap-3">
+              <li key={t} className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 ring-1 ring-white/10 backdrop-blur-sm">
                 <Icon className="size-5 text-teal-300">{ICONS.check}</Icon>{t}
               </li>
             ))}
@@ -110,12 +112,12 @@ export default function LoginPage() {
         <p className="relative text-xs text-teal-200/70">Thesis supervision and submission portal</p>
       </aside>
 
-      <div className="flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-teal-50),transparent_60%)] p-4 py-10 lg:bg-none lg:bg-white">
+      <div className="flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-teal-50),transparent_60%)] p-4 py-10 lg:bg-white lg:bg-none">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center lg:hidden"><Logo /></div>
         <form onSubmit={submit} className="card bg-base-100 shadow-xs ring-1 ring-base-300 space-y-5 p-7 lg:p-0 lg:shadow-none lg:ring-0">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 lg:text-2xl">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 lg:text-[1.75rem] lg:leading-9">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
             <p className="mt-1.5 text-sm text-zinc-500">
               {registering ? "Register with your 8-digit university ID."
                 : verifying ? "Enter the code from your email, with the ID number and password you registered with."
