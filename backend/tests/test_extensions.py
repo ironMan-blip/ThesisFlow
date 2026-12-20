@@ -106,3 +106,20 @@ def test_open_requests_lapse_at_rollover(client, db):
     assert ask(client, s).status_code == 201  # never answered
     assert roll(client, coord).status_code in (200, 201)
     assert client.get("/api/extensions", headers=sup).json()["requests"][0]["state"] == "lapsed"
+
+
+def test_no_extension_into_a_closed_phase(client, db):
+    # Uploads are refused while the phase is closed, so more time there would only freeze the group again.
+    coord = auth(client, db, "c@x.com", Role.coordinator)
+    s, sup = supervised_student(client, db, "s@x.com")
+    close_registration(db)
+    set_due(db, datetime.now(timezone.utc) - timedelta(days=3))  # missed: grace is over, so P1 can be closed
+    rid = ask(client, s).json()["requests"][0]["id"]
+    client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": True})
+    assert client.patch("/api/semesters/current/steps/P1", headers=coord, json={"is_open": False}).status_code == 200
+
+    res = client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True})
+    assert res.status_code == 409 and "closed" in res.json()["detail"]
+    assert client.get("/api/extensions", headers=s).json()["ask_block"] == "Your group already has a request waiting for a decision"
+    client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": False})
+    assert client.get("/api/extensions", headers=s).json()["ask_block"] == "Uploads for P1 are closed by the coordinator right now"
