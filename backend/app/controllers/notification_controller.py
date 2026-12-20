@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -16,14 +16,17 @@ def inbox(user: User = Depends(get_current_user), db: Session = Depends(get_db))
     return notification_service.inbox(db, user)
 
 
-@router.post("/read", status_code=status.HTTP_204_NO_CONTENT)
+# Writes answer with the fresh inbox, so the bell needs no second request.
+@router.post("/read", response_model=NotificationsOut)
 def read_all(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     notification_service.mark_read(db, user)
+    return notification_service.inbox(db, user)
 
 
-@router.post("/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{notification_id}/read", response_model=NotificationsOut)
 def read_one(notification_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     notification_service.mark_read(db, user, notification_id)
+    return notification_service.inbox(db, user)
 
 
 @router.put("/settings", response_model=NotificationsOut)

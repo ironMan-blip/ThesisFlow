@@ -81,6 +81,11 @@ def get_by_initials(db: Session, initials: str) -> User | None:
     return db.scalar(select(User).where(User.initials == initials))
 
 
+def lock_user(db: Session, *where) -> User | None:
+    """The matching account, row-locked and re-read, so a change made by a parallel request is seen, not overwritten."""
+    return db.scalar(select(User).where(*where).with_for_update().execution_options(populate_existing=True))
+
+
 def create_user(
     db: Session, email: str, id_number: str, full_name: str, password: str, role: Role, approved: bool = True,
     initials: str | None = None,
@@ -236,7 +241,7 @@ def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[Us
     """The caller's own sign-up, row-locked, if it is still waiting for its email to be verified (so not approved)."""
     user = _authenticate(db, id_number, password, ip)
     # Locked: parallel guesses must each count, and a code sent meanwhile must be seen.
-    user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
+    user = lock_user(db, User.id == user.id)
     now = datetime.now(timezone.utc)
     if user is None:  # removed just now: it lapsed, or a new sign-up with this ID or initials replaced it
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-up is no longer waiting for a code. Register again")
@@ -320,9 +325,7 @@ RESET_REFUSED = "Wrong or expired code. Ask for a new one"
 def request_password_reset(db: Session, id_number: str, ip: str) -> None:
     """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist:
     the route runs it after its reply is sent, so the reply's timing can't either."""
-    user = db.scalar(
-        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
-    )
+    user = lock_user(db, User.id_number == id_number)
     if user is None or not user.approved or user.role == Role.coordinator:
         return
     now = datetime.now(timezone.utc)
@@ -349,9 +352,7 @@ def request_password_reset(db: Session, id_number: str, ip: str) -> None:
 def reset_password(db: Session, id_number: str, code: str, new: str, ip: str, device: str | None = None) -> None:
     """The emailed code sets a new password and ends every session. One message for every failure.
     device: the account this browser's device cookie names (security.device_account), if any."""
-    user = db.scalar(
-        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
-    )
+    user = lock_user(db, User.id_number == id_number)
     now = datetime.now(timezone.utc)
     if (
         user is None or user.reset_code_hash is None or user.reset_attempts >= MAX_WRONG_CODES

@@ -213,7 +213,9 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             db.add(proposal)
             db.flush()
         gm = progress_service.group_milestone(db, user, create=True)
-        last = db.scalar(select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == proposal.id))
+        version_no = 1 + (db.scalar(
+            select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == proposal.id)
+        ) or 0)
         # Some browsers send the full Windows path ("C:\Users\me\p.pdf"): keep only its last part, like expense receipts.
         name = Path((file.filename or "").replace("\\", "/")).name[:255]
         # Every upload is a new version (SRS F11), even an identical file. Counted again under the thesis lock,
@@ -221,7 +223,7 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         _check_version_cap(db, user)
         db.add(ProposalVersion(
             proposal_id=proposal.id,
-            version_no=(last or 0) + 1,
+            version_no=version_no,
             phase=user.phase,
             title=title,
             abstract=abstract,
@@ -237,8 +239,8 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         ))
         progress_service.sync_deliverable(db, gm, user)
         notification_service.notify(
-            db, notification_service.thesis_people(thesis, user), f"New proposal version v{(last or 0) + 1}",
-            f"{user.full_name} uploaded version {(last or 0) + 1} for {user.phase.value}: {title}", "/review",
+            db, notification_service.thesis_people(thesis, user), f"New proposal version v{version_no}",
+            f"{user.full_name} uploaded version {version_no} for {user.phase.value}: {title}", "/review",
         )
         db.commit()
     except BaseException as exc:

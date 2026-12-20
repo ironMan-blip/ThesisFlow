@@ -19,14 +19,17 @@ describe("NotificationBell (F14)", () => {
     expect(screen.getByText("Old one")).toBeTruthy();
   });
 
-  it("marks an alert read when opened", async () => {
+  it("marks an alert read when opened, taking the fresh inbox from the reply", async () => {
     const refresh = vi.fn();
-    api.mockResolvedValue(null);
-    show({ unread: 1, badge: 1, waiting_total: 0, waiting: {}, items: [item()], email_notifications: true }, refresh);
+    const setData = vi.fn();
+    const next = { unread: 0, badge: 0, waiting_total: 0, waiting: {}, items: [item({ read: true })], email_notifications: true };
+    api.mockResolvedValue(next);
+    show({ unread: 1, badge: 1, waiting_total: 0, waiting: {}, items: [item()], email_notifications: true }, refresh, setData);
     fireEvent.click(screen.getByLabelText("Notifications, 1 unread"));
     fireEvent.click(screen.getByText("P1 is due in 3 days"));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(setData).toHaveBeenCalledWith(next));
     expect(api).toHaveBeenCalledWith("/notifications/1/read", { method: "POST", body: undefined });
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("saves the email setting", async () => {

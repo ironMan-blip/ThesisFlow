@@ -92,7 +92,7 @@ def pending_deletions(db: Session) -> list[User]:
 
 def _locked(db: Session, user_id: int) -> User | None:
     # Row lock: a cancel and the deletion job must not both act on one account.
-    return db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    return auth_service.lock_user(db, User.id == user_id)
 
 
 def _check_deletable(db: Session, user: User) -> None:

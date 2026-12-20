@@ -100,12 +100,12 @@ def test_read_marks_only_your_own(client, db):
     upload(client, h)
     first, second = _inbox(client, sup)["items"]
     # Someone else's id changes nothing.
-    assert client.post(f"/api/notifications/{first['id']}/read", headers=h).status_code == 204
+    assert client.post(f"/api/notifications/{first['id']}/read", headers=h).status_code == 200
     assert _inbox(client, sup)["unread"] == 2
-    client.post(f"/api/notifications/{first['id']}/read", headers=sup)
-    assert [(n["id"], n["read"]) for n in _inbox(client, sup)["items"]] == [(first["id"], True), (second["id"], False)]
-    client.post("/api/notifications/read", headers=sup)
-    assert _inbox(client, sup)["unread"] == 0
+    # Each read answers with the fresh inbox.
+    after = client.post(f"/api/notifications/{first['id']}/read", headers=sup).json()
+    assert [(n["id"], n["read"]) for n in after["items"]] == [(first["id"], True), (second["id"], False)]
+    assert client.post("/api/notifications/read", headers=sup).json()["unread"] == 0
 
 
 def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
