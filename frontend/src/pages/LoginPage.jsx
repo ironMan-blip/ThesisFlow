@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [idNumber, setIdNumber] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [options, setOptions] = useState(null); // sign-up rules from the API: roles, email domains, password hint
+  const [options, setOptions] = useState(null); // form rules from the API: ID and code digits, roles, email domains, password
   const [role, setRole] = useState(null);
   const [initials, setInitials] = useState("");
   const [code, setCode] = useState("");
@@ -25,14 +25,14 @@ export default function LoginPage() {
   const roleRule = options?.roles.find((r) => r.role === role);
 
   useEffect(() => {
-    if (!newPassword || options) return;
     api("/auth/signup-options")
       .then((o) => {
         setOptions(o);
         setRole(o.roles[0].role);
       })
       .catch((err) => setError(err.message));
-  }, [newPassword, options, setError]);
+  }, [setError]);
+  const idHint = options ? `${options.id_digits}-digit ` : "";
 
   useEffect(() => {
     document.title = `${registering ? "Register" : verifying ? "Verify your email" : resetting ? "Reset password" : "Log in"} · ThesisFlow`;
@@ -51,7 +51,7 @@ export default function LoginPage() {
       if (registering) {
         await api("/auth/register", { method: "POST", body: { email, id_number: idNumber, password, full_name: fullName, role, initials } });
         setMode("verify");
-        return `We emailed a 6-digit code to ${email}. Enter it within ${options.verify_minutes} minutes to activate your account.`;
+        return `We emailed a ${options.code_digits}-digit code to ${email}. Enter it within ${options.verify_minutes} minutes to activate your account.`;
       }
       if (resetting) {
         await api("/auth/password-reset/confirm", { method: "POST", body: { id_number: idNumber, code, new_password: password } });
@@ -82,7 +82,7 @@ export default function LoginPage() {
 
   const sendResetCode = () => run("resend", async () => {
     await api("/auth/password-reset", { method: "POST", body: { id_number: idNumber } });
-    return "If this ID number has an account, we emailed a 6-digit code to its address. Only the newest code works.";
+    return `If this ID number has an account, we emailed a ${options.code_digits}-digit code to its address. Only the newest code works.`;
   });
 
   const loading = busy === "submit";
@@ -119,10 +119,10 @@ export default function LoginPage() {
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-zinc-900 lg:text-[1.75rem] lg:leading-9">{registering ? "Create an account" : verifying ? "Verify your email" : resetting ? "Reset your password" : "Welcome back"}</h1>
             <p className="mt-1.5 text-sm text-zinc-500">
-              {registering ? "Register with your 8-digit university ID."
+              {registering ? `Register with your ${idHint}university ID.`
                 : verifying ? "Enter the code from your email, with the ID number and password you registered with."
                 : resetting ? "Enter your ID number and we email a code to your account's address. Then choose a new password."
-                : "Log in with your 8-digit university ID."}
+                : `Log in with your ${idHint}university ID.`}
             </p>
           </div>
           {registering && roleRule && (
@@ -166,18 +166,18 @@ export default function LoginPage() {
           {(verifying || resetting) && (
             <label className="fieldset">
               Verification code
-              <input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} title="The 6 digits from the email"
+              <input required inputMode="numeric" maxLength={options?.code_digits} title="The digits from the email"
                 autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value.trim())}
                 className="input w-full tracking-widest" />
             </label>
           )}
           <label className="fieldset">
             ID number
-            <input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8} title="Exactly 8 digits" autoComplete="username"
+            <input required inputMode="numeric" maxLength={options?.id_digits} autoComplete="username"
               placeholder="12345678" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className="input w-full" />
           </label>
           {resetting && (
-            <button type="button" onClick={sendResetCode} disabled={busy === "resend" || !/^[0-9]{8}$/.test(idNumber)} className="btn w-full">
+            <button type="button" onClick={sendResetCode} disabled={busy === "resend" || !idNumber} className="btn w-full">
               {busy === "resend" ? "Sending…" : "Email me a code"}
             </button>
           )}

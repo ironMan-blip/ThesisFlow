@@ -129,6 +129,7 @@ def test_signup_options_match_rules(client):
         {"role": "faculty", "email_domain": "bracu.ac.bd", "test_email_domain": None, "needs_initials": True},
     ]
     assert opts["min_password"] == 8 and opts["verify_minutes"] == 30
+    assert (opts["id_digits"], opts["code_digits"]) == (8, 6)
 
 
 def test_expired_request_frees_initials(client, db):
@@ -291,6 +292,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     pending = client.get("/api/auth/deletion-requests", headers=coord).json()
     assert [(p["email"], p["deletion_reason"]) for p in pending] == [("s@b.com", REASON["reason"])]
     uid = pending[0]["id"]
+    assert pending[0]["can_approve"] is True
     alert = client.get("/api/notifications", headers=coord).json()["items"][0]
     assert (alert["title"], alert["link"]) == ("Account deletion request", "/deletion-requests")
     assert client.get("/api/notifications", headers=coord).json()["waiting"] == {"deletion_requests": 1}
@@ -299,6 +301,8 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert approved.status_code == 200 and approved.json()["deletion_executes_at"] is not None
     assert approved.json()["deletion_state"] == "approved"
+    # Still listed, but only to cancel.
+    assert [p["can_approve"] for p in client.get("/api/auth/deletion-requests", headers=coord).json()] == [False]
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord).status_code == 404  # once
     assert client.get("/api/notifications", headers=coord).json()["waiting"] == {}  # decided, though its alert may still be unread
     assert account_service.run_due_deletions(db) == 0  # approved, but the 7 days aren't over

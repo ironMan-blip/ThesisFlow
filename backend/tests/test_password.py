@@ -40,6 +40,7 @@ def test_reset_with_emailed_code(client, db):
     id_number = me(client, headers)["id_number"]
     # Unknown IDs get the same answer, so the endpoint can't reveal which accounts exist.
     assert client.post("/api/auth/password-reset", json={"id_number": "99999999"}).status_code == 204
+    assert client.post("/api/auth/password-reset", json={"id_number": "1234"}).status_code == 422  # format only
     assert client.post("/api/auth/password-reset", json={"id_number": id_number}).status_code == 204
 
     body = {"id_number": id_number, "code": "000000", "new_password": NEW}

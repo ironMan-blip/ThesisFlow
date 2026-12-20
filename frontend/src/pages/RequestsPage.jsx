@@ -7,9 +7,8 @@ import { useAction } from "../useAction";
 
 // Coordinator inbox of account requests (deletions, restarts); the pages exported below configure it.
 // person(r): who asked (the row itself for account requests); details(r): extra content under the person.
-// approved(r): for deletions only, from the API's deletion_state. An approved deletion runs by itself on its date, so
-// the coordinator can only cancel it; otherwise they approve or reject.
-function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details, isApproved }) {
+// The API's can_approve says whether a row is decided (approve or reject) or only cancelled (an approved deletion).
+function RequestsPage({ path, title, intro, help, approved, rejected, dateField, person = (r) => r, details }) {
   const [requests, setRequests] = useState(null);
   const { user, refreshInbox } = useOutletContext();
   const { busy, error, notice, setError, run, clear } = useAction(); // busy key is the request id being decided
@@ -21,9 +20,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
   const decide = (r, approve) =>
     run(r.id, async () => {
       await api(`${path}/${r.id}${approve ? "/approve" : ""}`, { method: approve ? "POST" : "DELETE" });
-      // An approved deletion stays listed (it can still be cancelled), so reload instead of dropping the row.
-      if (approve && isApproved) setRequests(await api(path));
-      else setRequests((rs) => rs.filter((x) => x.id !== r.id));
+      setRequests(await api(path)); // the API decides what stays listed
       refreshInbox();
       return `${person(r).full_name} ${approve ? approved : rejected}.`;
     });
@@ -53,7 +50,7 @@ function RequestsPage({ path, title, intro, help, approved, rejected, dateField,
                     <Person user={person(r)} showRole> · requested {when(r[dateField])}</Person>
                     {details?.(r, setError)}
                   </div>
-                  {isApproved?.(r) ? (
+                  {!r.can_approve ? (
                     <button onClick={() => decide(r, false)} disabled={busy === r.id} className="btn btn-sm shrink-0 self-start">
                       {busy === r.id ? "Saving…" : "Cancel deletion"}
                     </button>
@@ -98,7 +95,6 @@ export const DeletionRequestsPage = () => (
     approved="will be deleted after the waiting period"
     rejected="keeps their account"
     dateField="deletion_requested_at"
-    isApproved={(r) => r.deletion_state === "approved"}
     details={(r) => (
       <ScheduledDelete approved={r.deletion_state === "approved"} executesAt={r.deletion_executes_at} reason={r.deletion_reason} />
     )}

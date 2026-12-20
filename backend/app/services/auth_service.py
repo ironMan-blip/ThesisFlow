@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import rate_limit
 from app.config import settings
 from app.models.user import (
-    MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, SIGNUP_HOLD, SIGNUP_HOLD_MINUTES,
+    CODE_DIGITS, MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, SIGNUP_HOLD, SIGNUP_HOLD_MINUTES,
     VERIFY_MINUTES, Role, User,
 )
 from app.schemas.user import MAX_PASSWORD, UserCreate
@@ -32,11 +32,11 @@ VERIFY_EMAIL = "verify_email"
 
 
 def new_code() -> str:
-    return f"{secrets.randbelow(10**6):06d}"
+    return f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
 
 
 def _code_hash(user: User, code: str) -> str:
-    # Keyed, so the stored hash of a 6-digit code can't be reversed by trying all million codes without the secret.
+    # Keyed, so the stored hash of a short numeric code can't be reversed by trying all million codes without the secret.
     return hmac.new(settings.jwt_secret.encode(), f"{user.id_number}:{code}".encode(), hashlib.sha256).hexdigest()
 
 

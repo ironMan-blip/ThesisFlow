@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, login } from "../api/client";
 import LoginPage from "./LoginPage";
 
@@ -17,10 +17,11 @@ const show = () => render(
 );
 const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-const OPTIONS = { verify_minutes: 30, min_password: 8, max_password: 128, password_hint: "8 to 128 characters", max_initials: 10,
+const OPTIONS = { verify_minutes: 30, min_password: 8, max_password: 128, password_hint: "8 to 128 characters", max_initials: 10, id_digits: 8, code_digits: 6,
   roles: [{ role: "student", email_domain: "g.bracu.ac.bd", needs_initials: false }, { role: "faculty", email_domain: "bracu.ac.bd", needs_initials: true }] };
 
 describe("LoginPage (auth)", () => {
+  beforeEach(() => api.mockResolvedValue(OPTIONS)); // the page always loads the form rules first
   it("resets a forgotten password with the emailed code, then asks to log in", async () => {
     api.mockResolvedValueOnce(OPTIONS).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
     show();
@@ -85,7 +86,7 @@ describe("LoginPage (auth)", () => {
 
   it("asks for the code when an unverified sign-up logs in, and can send a new one", async () => {
     login.mockRejectedValue(Object.assign(new Error("Verify your email first: enter the code we sent to t@g.bracu.ac.bd."), { reason: "verify_email" }));
-    api.mockResolvedValue(null);
+    api.mockResolvedValueOnce(OPTIONS).mockResolvedValue(null);
     show();
     fill("ID number", "10000001");
     fill("Password", "Secret-Pass1");

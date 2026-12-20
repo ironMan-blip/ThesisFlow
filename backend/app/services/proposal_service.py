@@ -13,7 +13,7 @@ from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
 from app.models.user import Role, User
-from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
+from app.schemas.proposal import MAX_ABSTRACT_CHARS, MAX_TITLE_CHARS, ProposalOut, TitleChangeOut
 from app.services import notification_service, progress_service, semester_service, thesis_service
 from app.text import plain
 
@@ -77,8 +77,8 @@ def get_mine(db: Session, user: User) -> ProposalOut:
 def _clean(title: str, abstract: str) -> tuple[str, str]:
     # Browsers send form uploads with CRLF but JSON (title change) with LF; one form, so the exact-match check holds.
     title, abstract = (plain(s.replace("\r\n", "\n").replace("\r", "\n")).strip() for s in (title, abstract))
-    if not title or len(title) > 255:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Title must be 1 to 255 characters")
+    if not title or len(title) > MAX_TITLE_CHARS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Title must be 1 to {MAX_TITLE_CHARS} characters")
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Abstract must be 1 to {MAX_ABSTRACT_CHARS} characters")
     return title, abstract

@@ -10,6 +10,7 @@ from app.models.proposal import ProposalSection, ReviewStatus
 from app.models.thesis import TITLE_CHANGE_WINDOW
 from app.text import plain
 
+MAX_TITLE_CHARS = 255
 MAX_ABSTRACT_CHARS = 5000
 MAX_FEEDBACK_CHARS = 2000
 
@@ -203,6 +204,7 @@ class ProposalOut(BaseModel):
     # In grace with nothing submitted: the account freezes at this time unless they upload.
     freeze_at: datetime | None = None
     max_upload_mb: int = settings.max_upload_mb
+    max_title_chars: int = MAX_TITLE_CHARS
     max_abstract_chars: int = MAX_ABSTRACT_CHARS
     # The thesis's title and abstract: set by the first upload, and every later upload must match them.
     title: str | None = None
