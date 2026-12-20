@@ -42,7 +42,7 @@ export default function ExtensionsPage() {
 
       <Alerts error={error} notice={notice} floating onDismiss={clear} />
 
-      {data && user.role === "student" && (
+      {(data?.can_ask || data?.ask_block) && (
         <AskForm data={data} busy={busy === "ask"}
           onSubmit={(body) => act("ask", "/extensions", body, "Request sent to your supervisor.")} />
       )}
@@ -74,7 +74,7 @@ export default function ExtensionsPage() {
                   {r.new_due_at && <p className="font-medium text-zinc-900">New due date: {when(r.new_due_at)}</p>}
                 </div>
                 {r.can_decide && (
-                  <DecideForm busy={busy === r.id}
+                  <DecideForm busy={busy === r.id} maxNote={data.max_note}
                     onSubmit={(approve, note) => act(r.id, `/extensions/${r.id}/decision`, { approve, note },
                       approve ? "Extension approved." : "Request rejected.")} />
                 )}
@@ -118,13 +118,13 @@ function AskForm({ data, busy, onSubmit }) {
   );
 }
 
-function DecideForm({ busy, onSubmit }) {
+function DecideForm({ busy, maxNote, onSubmit }) {
   const [note, setNote] = useState("");
   return (
     <div className="w-full shrink-0 space-y-2 sm:w-72">
       <label className="fieldset text-sm">
         Note for the group (optional)
-        <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="textarea w-full resize-y" />
+        <textarea rows={2} maxLength={maxNote} value={note} onChange={(e) => setNote(e.target.value)} className="textarea w-full resize-y" />
       </label>
       <DecideButtons busy={busy}
         onReject={() => onSubmit(false, note.trim())} onApprove={() => onSubmit(true, note.trim())} />

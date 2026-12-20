@@ -12,7 +12,7 @@ const request = (over = {}) => ({
   requested_by: "Ada", created_at: "2026-12-01T10:00:00Z", state: "supervisor", state_label: "Waiting for the supervisor",
   supervisor_name: "Dr. A", supervisor_note: "", decided_at: null, new_due_at: null, can_decide: false, ...over,
 });
-const page = (over = {}) => ({ requests: [], can_ask: false, ask_block: null, max_days: 14, min_reason: 20, max_reason: 2000, ...over });
+const page = (over = {}) => ({ requests: [], can_ask: false, ask_block: null, max_days: 14, min_reason: 20, max_reason: 2000, max_note: 500, ...over });
 
 describe("ExtensionsPage (F15)", () => {
   it("lets a student send a request", async () => {

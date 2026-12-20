@@ -13,6 +13,7 @@ STATE_LABELS = {
     ExtensionState.rejected: "Rejected",
     ExtensionState.lapsed: "Lapsed at the semester rollover",
 }
+MAX_NOTE_CHARS = 500
 
 
 class ExtensionIn(DeletionReasonIn):
@@ -29,7 +30,7 @@ class DecisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     approve: bool
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_NOTE_CHARS)] = ""
 
 
 class ExtensionOut(BaseModel):
@@ -61,3 +62,4 @@ class ExtensionsOut(BaseModel):
     max_days: int = MAX_EXTENSION_DAYS
     min_reason: int = MIN_REASON_CHARS
     max_reason: int = MAX_REASON_CHARS
+    max_note: int = MAX_NOTE_CHARS
