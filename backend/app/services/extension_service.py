@@ -1,6 +1,6 @@
 """Deadline extensions (F15). A group member asks for up to MAX_EXTENSION_DAYS more days on the group's phase deadline,
-the group's supervisor gives an opinion (support or not, with a note), then the coordinator approves or rejects.
-Approval moves only that group's due date (progress_service.extend). One open request per group at a time, and one
+the group's supervisor approves or rejects it (with an optional note), and that decision is final. The coordinator
+sees every request but doesn't take part. Approval moves only that group's due date (progress_service.extend). One open request per group at a time, and one
 approved extension per deadline, so the rollover (which waits for a running one) is held up by MAX_EXTENSION_DAYS at
 most; open requests lapse at the semester rollover."""
 
@@ -64,16 +64,15 @@ def _out(r: ExtensionRequest, user: User) -> ExtensionOut:
     return ExtensionOut(
         id=r.id, group_name=t.group_name, thesis_code=t.code, phase=r.phase, days=r.days, reason=r.reason,
         requested_by=r.requested_by and r.requested_by.full_name, created_at=r.created_at, state=r.state,
-        supervisor_name=t.supervisor and t.supervisor.full_name, supervisor_supports=r.supervisor_supports,
-        supervisor_note=r.supervisor_note, decided_at=r.decided_at, new_due_at=r.new_due_at,
-        can_give_opinion=r.state == ExtensionState.supervisor and user.id == t.supervisor_id,
-        can_decide=r.state == ExtensionState.coordinator and user.role == Role.coordinator,
+        supervisor_name=t.supervisor and t.supervisor.full_name, supervisor_note=r.supervisor_note,
+        decided_at=r.decided_at, new_due_at=r.new_due_at,
+        can_decide=r.state == ExtensionState.supervisor and user.id == t.supervisor_id,
     )
 
 
 def overview(db: Session, user: User) -> ExtensionsOut:
-    """Students: their group's requests. Faculty: requests from groups they supervise. Coordinator: requests the
-    supervisor has answered (they decide only after the opinion)."""
+    """Students: their group's requests. Faculty: requests from groups they supervise. Coordinator: every request
+    (read only)."""
     q = select(ExtensionRequest).options(
         selectinload(ExtensionRequest.thesis).selectinload(Thesis.group),
         selectinload(ExtensionRequest.thesis).selectinload(Thesis.supervisor),
@@ -83,8 +82,6 @@ def overview(db: Session, user: User) -> ExtensionsOut:
         q = q.where(ExtensionRequest.thesis_id == (user.thesis_id or 0))
     elif user.role == Role.faculty:
         q = q.where(ExtensionRequest.thesis.has(Thesis.supervisor_id == user.id))
-    else:
-        q = q.where(ExtensionRequest.state != ExtensionState.supervisor)
     out = ExtensionsOut(requests=[_out(r, user) for r in db.scalars(q)])
     if user.role == Role.student:
         out.ask_block = _ask_block(db, user)
@@ -106,48 +103,30 @@ def ask(db: Session, user: User, data: ExtensionIn) -> ExtensionsOut:
     notification_service.notify(
         db, [thesis.supervisor], "Deadline extension request",
         f"{thesis.group_name or 'A group you supervise'} asked for {data.days} more days on {thesis.phase.value}. "
-        "Give your opinion so the coordinator can decide.", LINK,
+        "Approve or reject it on the Deadline extensions page.", LINK,
     )
     db.commit()
     return overview(db, user)
 
 
-def _locked(db: Session, request_id: int, state: ExtensionState) -> ExtensionRequest:
+def decide(db: Session, user: User, request_id: int, approve: bool, note: str) -> ExtensionsOut:
+    """The group's supervisor approves or rejects; final either way. Approval moves the group's due date at once."""
+    _hold_semester(db)  # after a rollover that ran first, the request is lapsed and refused below
     r = db.scalar(select(ExtensionRequest).where(ExtensionRequest.id == request_id).with_for_update())
-    if r is None or r.state != state:
+    thesis = r and db.get(Thesis, r.thesis_id, with_for_update=True)
+    if r is None or r.state != ExtensionState.supervisor or thesis.supervisor_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No request with that id is waiting for you")
-    return r
-
-
-def give_opinion(db: Session, user: User, request_id: int, supports: bool, note: str) -> ExtensionsOut:
-    r = _locked(db, request_id, ExtensionState.supervisor)
-    if r.thesis.supervisor_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No request with that id is waiting for you")
-    r.supervisor_supports, r.supervisor_note, r.state = supports, note, ExtensionState.coordinator
-    notification_service.notify(
-        db, notification_service.coordinators(db), "Deadline extension to decide",
-        f"{r.thesis.group_name or 'A group'} asked for {r.days} more days on {r.phase.value}; "
-        f"their supervisor {'supports' if supports else 'does not support'} it.", LINK,
-    )
-    db.commit()
-    return overview(db, user)
-
-
-def decide(db: Session, user: User, request_id: int, approve: bool) -> ExtensionsOut:
-    _hold_semester(db)  # after a rollover that ran first, the request is lapsed and _locked refuses it
-    r = _locked(db, request_id, ExtensionState.coordinator)
-    thesis = db.get(Thesis, r.thesis_id, with_for_update=True)
     if approve:
         if block := _block(db, thesis):
             raise HTTPException(status.HTTP_409_CONFLICT, f"Can't extend now: {block[0].lower()}{block[1:]}")
         r.new_due_at = progress_service.extend(db, thesis, r.days)
-    r.state, r.decided_at = (ExtensionState.approved if approve else ExtensionState.rejected), _now()
+    r.state, r.decided_at, r.supervisor_note = (ExtensionState.approved if approve else ExtensionState.rejected), _now(), note
     body = (
         f"Your {r.phase.value} deadline is now {notification_service.dhaka(r.new_due_at)}." if approve
-        else f"The coordinator turned down the request for {r.days} more days on {r.phase.value}."
-    )
+        else f"{user.full_name} turned down the request for {r.days} more days on {r.phase.value}."
+    ) + (f" Note: {note}" if note else "")
     notification_service.notify(
-        db, notification_service.thesis_people(thesis), f"Deadline extension {'approved' if approve else 'rejected'}", body, LINK,
+        db, notification_service.thesis_people(thesis, user), f"Deadline extension {'approved' if approve else 'rejected'}", body, LINK,
     )
     db.commit()
     return overview(db, user)
@@ -159,9 +138,7 @@ def lapse_open(db: Session) -> None:
 
 
 def count_waiting(db: Session, user: User) -> int:
-    """Requests waiting for this faculty member's opinion, or for the coordinator's decision."""
-    if user.role == Role.faculty:
-        where = (ExtensionRequest.state == ExtensionState.supervisor) & ExtensionRequest.thesis.has(Thesis.supervisor_id == user.id)
-    else:
-        where = ExtensionRequest.state == ExtensionState.coordinator
-    return db.scalar(select(func.count(ExtensionRequest.id)).where(where))
+    """Requests waiting for this supervisor's decision."""
+    return db.scalar(select(func.count(ExtensionRequest.id)).where(
+        ExtensionRequest.state == ExtensionState.supervisor, ExtensionRequest.thesis.has(Thesis.supervisor_id == user.id)
+    ))

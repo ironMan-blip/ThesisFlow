@@ -9,7 +9,6 @@ from app.schemas.user import MAX_REASON_CHARS, MIN_REASON_CHARS, DeletionReasonI
 
 STATE_LABELS = {
     ExtensionState.supervisor: "Waiting for the supervisor",
-    ExtensionState.coordinator: "Waiting for the coordinator",
     ExtensionState.approved: "Approved",
     ExtensionState.rejected: "Rejected",
     ExtensionState.lapsed: "Lapsed at the semester rollover",
@@ -24,17 +23,13 @@ class ExtensionIn(DeletionReasonIn):
     days: int = Field(ge=1, le=MAX_EXTENSION_DAYS)
 
 
-class OpinionIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    supports: bool
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
-
-
 class DecisionIn(BaseModel):
+    """The supervisor's final answer, with an optional note for the group."""
+
     model_config = ConfigDict(extra="forbid")
 
     approve: bool
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
 class ExtensionOut(BaseModel):
@@ -48,12 +43,10 @@ class ExtensionOut(BaseModel):
     created_at: datetime
     state: ExtensionState
     supervisor_name: str | None
-    supervisor_supports: bool | None
     supervisor_note: str
     decided_at: datetime | None
     new_due_at: datetime | None
-    can_give_opinion: bool = False  # this supervisor, while it waits for them
-    can_decide: bool = False  # the coordinator, once the supervisor has answered
+    can_decide: bool = False  # the group's supervisor, while it waits for them
 
     @computed_field
     @property

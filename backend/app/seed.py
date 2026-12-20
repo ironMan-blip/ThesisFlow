@@ -317,7 +317,7 @@ def main():
         db.add(ExtensionRequest(
             thesis_id=land.id, semester_id=semester.id, phase=Phase.P1, requested_by_id=land_members[0].id, days=7,
             reason="Our field survey of land offices was delayed by a strike, so the data chapter needs another week.",
-            state=ExtensionState.approved, supervisor_supports=True, supervisor_note="The delay was outside their control.",
+            state=ExtensionState.approved, supervisor_note="The delay was outside their control.",
             decided_at=now, new_due_at=land_gm.extended_due_at,
         ))
 

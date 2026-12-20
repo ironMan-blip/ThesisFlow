@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -11,25 +11,24 @@ MAX_EXTENSION_DAYS = 14  # an extension must end well inside the semester: the r
 
 
 class ExtensionState(str, enum.Enum):
-    supervisor = "supervisor"  # waiting for the supervisor's opinion
-    coordinator = "coordinator"  # opinion given, waiting for the coordinator's decision
+    supervisor = "supervisor"  # waiting for the supervisor's decision
     approved = "approved"
     rejected = "rejected"
     lapsed = "lapsed"  # still open when the semester rolled over
 
 
-OPEN = (ExtensionState.supervisor, ExtensionState.coordinator)
+OPEN = (ExtensionState.supervisor,)
 
 
 class ExtensionRequest(Base):
-    """A group's request for more time on its phase deadline (F15): a member asks, the supervisor gives an opinion,
-    the coordinator decides. Approval sets the group milestone's extended_due_at. One open request per group."""
+    """A group's request for more time on its phase deadline (F15): a member asks, the group's supervisor decides.
+    Approval sets the group milestone's extended_due_at. One open request per group."""
 
     __tablename__ = "extension_requests"
     __table_args__ = (
         Index(
             "uq_extension_requests_open", "thesis_id", unique=True,
-            postgresql_where=text("state IN ('supervisor', 'coordinator')"),
+            postgresql_where=text("state = 'supervisor'"),
         ),
     )
 
@@ -46,8 +45,7 @@ class ExtensionRequest(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
     )
-    supervisor_supports: Mapped[bool | None] = mapped_column(Boolean)  # None until the supervisor answers
-    supervisor_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    supervisor_note: Mapped[str] = mapped_column(String(500), default="", server_default="")  # with the decision
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     new_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # set on approval
 

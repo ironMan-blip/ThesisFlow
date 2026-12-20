@@ -5,14 +5,14 @@ import { Alerts, DecideButtons, EmptyState, ICONS, PageHeader, Skeleton } from "
 import { when } from "../format";
 import { useAction } from "../useAction";
 
-// Deadline extensions (F15): a student's group asks, its supervisor gives an opinion, the coordinator decides.
-// The API says who may do what on each row (can_ask, can_give_opinion, can_decide).
-const BADGE = { supervisor: "badge-warning", coordinator: "badge-warning", approved: "badge-success", rejected: "badge-error", lapsed: "" };
+// Deadline extensions (F15): a student's group asks, its supervisor decides. The coordinator only sees them.
+// The API says who may do what (can_ask, and can_decide on each row).
+const BADGE = { supervisor: "badge-warning", approved: "badge-success", rejected: "badge-error", lapsed: "" };
 
 const INTRO = {
-  student: "Ask for more time on your group's phase deadline. Your supervisor gives an opinion, then the coordinator decides.",
-  faculty: "Extension requests from groups you supervise. Give your opinion so the coordinator can decide.",
-  coordinator: "Extension requests your supervisors have answered, waiting for your decision.",
+  student: "Ask for more time on your group's phase deadline. Your supervisor approves or rejects it.",
+  faculty: "Extension requests from groups you supervise. Your decision is final.",
+  coordinator: "Every group's extension requests and their supervisors' decisions.",
 };
 
 export default function ExtensionsPage() {
@@ -36,8 +36,8 @@ export default function ExtensionsPage() {
     <div className="space-y-8">
       <PageHeader title="Deadline extensions" intro={INTRO[user.role]} help={data && [
         `A group can ask for up to ${data.max_days} more days, one request at a time. A deadline can be extended only once.`,
-        "If the coordinator approves, the days count from the group's due date, or from the approval if that has passed.",
-        "Only that group's deadline moves. Requests still open at the semester rollover lapse.",
+        "If the supervisor approves, the days count from the group's due date, or from the approval if that has passed.",
+        "Only that group's deadline moves, and it can upload until then even if the phase is closed. Requests still open at the semester rollover lapse.",
       ]} />
 
       <Alerts error={error} notice={notice} floating onDismiss={clear} />
@@ -52,7 +52,7 @@ export default function ExtensionsPage() {
           <Skeleton />
         ) : data.requests.length === 0 ? (
           <EmptyState icon={ICONS.check} title="No extension requests">
-            {user.role === "student" ? "Your group hasn't asked for more time." : "Nothing waiting for you right now."}
+            {user.role === "student" ? "Your group hasn't asked for more time." : "No group has asked for more time."}
           </EmptyState>
         ) : (
           <ul className="divide-y divide-base-300">
@@ -68,24 +68,15 @@ export default function ExtensionsPage() {
                     {r.days} more {r.days === 1 ? "day" : "days"} on {r.phase} · asked by {r.requested_by ?? "a former member"} {when(r.created_at)}
                   </p>
                   <p className="whitespace-pre-line wrap-anywhere text-zinc-700">{r.reason}</p>
-                  {r.supervisor_supports !== null && (
-                    <p className="text-zinc-600 wrap-anywhere">
-                      {r.supervisor_name ?? "The supervisor"} {r.supervisor_supports ? "supports" : "does not support"} this
-                      {r.supervisor_note ? `: “${r.supervisor_note}”` : "."}
-                    </p>
+                  {r.supervisor_note && (
+                    <p className="text-zinc-600 wrap-anywhere">{r.supervisor_name ?? "The supervisor"}: “{r.supervisor_note}”</p>
                   )}
                   {r.new_due_at && <p className="font-medium text-zinc-900">New due date: {when(r.new_due_at)}</p>}
                 </div>
-                {r.can_give_opinion && (
-                  <OpinionForm busy={busy === r.id}
-                    onSubmit={(supports, note) => act(r.id, `/extensions/${r.id}/opinion`, { supports, note }, "Opinion sent to the coordinator.")} />
-                )}
                 {r.can_decide && (
-                  <div className="shrink-0 self-start">
-                    <DecideButtons busy={busy === r.id}
-                      onReject={() => act(r.id, `/extensions/${r.id}/decision`, { approve: false }, "Request rejected.")}
-                      onApprove={() => act(r.id, `/extensions/${r.id}/decision`, { approve: true }, "Extension approved.")} />
-                  </div>
+                  <DecideForm busy={busy === r.id}
+                    onSubmit={(approve, note) => act(r.id, `/extensions/${r.id}/decision`, { approve, note },
+                      approve ? "Extension approved." : "Request rejected.")} />
                 )}
               </li>
             ))}
@@ -127,15 +118,15 @@ function AskForm({ data, busy, onSubmit }) {
   );
 }
 
-function OpinionForm({ busy, onSubmit }) {
+function DecideForm({ busy, onSubmit }) {
   const [note, setNote] = useState("");
   return (
     <div className="w-full shrink-0 space-y-2 sm:w-72">
       <label className="fieldset text-sm">
-        Note for the coordinator (optional)
+        Note for the group (optional)
         <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="textarea w-full resize-y" />
       </label>
-      <DecideButtons busy={busy} reject="Don't support" approve="Support"
+      <DecideButtons busy={busy}
         onReject={() => onSubmit(false, note.trim())} onApprove={() => onSubmit(true, note.trim())} />
     </div>
   );

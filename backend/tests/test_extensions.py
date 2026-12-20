@@ -26,10 +26,14 @@ def p1(client, h):
     return next(m for m in client.get("/api/milestones", headers=h).json()["milestones"] if m["phase"] == "P1")
 
 
-def test_ask_opinion_decide_moves_only_this_groups_deadline(client, db):
+def decide(client, h, rid, approve, note=""):
+    return client.post(f"/api/extensions/{rid}/decision", headers=h, json={"approve": approve, "note": note})
+
+
+def test_supervisor_approval_moves_only_this_groups_deadline(client, db):
     coord = auth(client, db, "c@x.com", Role.coordinator)
     s, sup = supervised_student(client, db, "s@x.com")
-    other, _ = supervised_student(client, db, "o@x.com")
+    other, other_sup = supervised_student(client, db, "o@x.com")
     close_registration(db)
     due = datetime.now(timezone.utc) + timedelta(days=1)
     set_due(db, due)
@@ -42,20 +46,21 @@ def test_ask_opinion_decide_moves_only_this_groups_deadline(client, db):
     assert res.json()["ask_block"] == "Your group already has a request waiting for a decision"
     rid = res.json()["requests"][0]["id"]
 
-    # The supervisor answers first; the coordinator doesn't see it until then.
     assert client.get("/api/notifications", headers=sup).json()["waiting"]["extensions"] == 1
-    assert client.get("/api/extensions", headers=coord).json()["requests"] == []
-    assert client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True}).status_code == 404
     row = client.get("/api/extensions", headers=sup).json()["requests"][0]
-    assert row["can_give_opinion"] and row["state_label"] == "Waiting for the supervisor"
-    res = client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": True, "note": "Fair"})
-    assert res.status_code == 200 and res.json()["requests"][0]["state"] == "coordinator"
-    assert client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": False}).status_code == 404
+    assert row["can_decide"] and row["state_label"] == "Waiting for the supervisor"
+    # Only the group's own supervisor decides: not the coordinator, not another supervisor.
+    assert decide(client, coord, rid, True).status_code == 403
+    assert decide(client, other_sup, rid, True).status_code == 404
+    coord_row = client.get("/api/extensions", headers=coord).json()["requests"][0]  # coordinator: read only
+    assert coord_row["id"] == rid and not coord_row["can_decide"]
 
-    row = client.get("/api/extensions", headers=coord).json()["requests"][0]
-    assert row["can_decide"] and row["supervisor_supports"] is True and row["supervisor_note"] == "Fair"
-    res = client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True})
-    assert res.status_code == 200 and res.json()["requests"][0]["state"] == "approved"
+    res = decide(client, sup, rid, True, "Fair")
+    assert res.status_code == 200
+    row = res.json()["requests"][0]
+    assert row["state"] == "approved" and row["supervisor_note"] == "Fair" and not row["can_decide"]
+    assert decide(client, sup, rid, False).status_code == 404  # final
+    assert "extensions" not in client.get("/api/notifications", headers=sup).json()["waiting"]
 
     new_due = datetime.fromisoformat(p1(client, s)["due_at"])
     assert abs(new_due - (due + timedelta(days=5))) < timedelta(seconds=1)
@@ -66,7 +71,6 @@ def test_ask_opinion_decide_moves_only_this_groups_deadline(client, db):
 
 
 def test_rejection_keeps_deadline_and_blocks(client, db):
-    coord = auth(client, db, "c@x.com", Role.coordinator)
     s, sup = supervised_student(client, db, "s@x.com")
     close_registration(db)
 
@@ -74,8 +78,7 @@ def test_rejection_keeps_deadline_and_blocks(client, db):
     due = datetime.now(timezone.utc) + timedelta(days=1)
     set_due(db, due)
     rid = ask(client, s).json()["requests"][0]["id"]
-    client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": False})
-    assert client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": False}).json()["requests"][0]["state"] == "rejected"
+    assert decide(client, sup, rid, False).json()["requests"][0]["state"] == "rejected"
     assert datetime.fromisoformat(p1(client, s)["due_at"]) == due
     assert client.get("/api/extensions", headers=s).json()["can_ask"] is True  # a rejection uses up nothing
 
@@ -85,14 +88,12 @@ def test_rejection_keeps_deadline_and_blocks(client, db):
 
 
 def test_late_group_gets_days_from_approval(client, db):
-    coord = auth(client, db, "c@x.com", Role.coordinator)
     s, sup = supervised_student(client, db, "s@x.com")
     close_registration(db)
     set_due(db, datetime.now(timezone.utc) - timedelta(days=3), grace=1)  # grace over: shown frozen, not saved yet
 
     rid = ask(client, s, days=2).json()["requests"][0]["id"]
-    client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": True})
-    client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True})
+    decide(client, sup, rid, True)
     new_due = datetime.fromisoformat(p1(client, s)["due_at"])
     assert new_due > datetime.now(timezone.utc) + timedelta(days=1, hours=23)
     assert upload(client, s).status_code == 201  # the extension lifted the freeze
@@ -103,9 +104,10 @@ def test_open_requests_lapse_at_rollover(client, db):
     s, sup = supervised_student(client, db, "s@x.com")
     close_registration(db)
     set_due(db, datetime.now(timezone.utc) - timedelta(days=3), grace=1)
-    assert ask(client, s).status_code == 201  # never answered
+    rid = ask(client, s).json()["requests"][0]["id"]  # never answered
     assert roll(client, coord).status_code in (200, 201)
     assert client.get("/api/extensions", headers=sup).json()["requests"][0]["state"] == "lapsed"
+    assert decide(client, sup, rid, True).status_code == 404
 
 
 def test_approved_extension_uploads_while_phase_closed(client, db):
@@ -116,10 +118,9 @@ def test_approved_extension_uploads_while_phase_closed(client, db):
     close_registration(db)
     set_due(db, datetime.now(timezone.utc) - timedelta(days=3))  # missed: grace is over, so P1 can be closed
     rid = ask(client, s).json()["requests"][0]["id"]
-    client.post(f"/api/extensions/{rid}/opinion", headers=sup, json={"supports": True})
     assert client.patch("/api/semesters/current/steps/P1", headers=coord, json={"is_open": False}).status_code == 200
 
-    assert client.post(f"/api/extensions/{rid}/decision", headers=coord, json={"approve": True}).status_code == 200
+    assert decide(client, sup, rid, True).status_code == 200
     assert client.get("/api/proposals/mine", headers=s).json()["upload_block"] is None
     assert upload(client, s).status_code == 201
     assert upload(client, other).status_code == 409  # no extension: still shut out

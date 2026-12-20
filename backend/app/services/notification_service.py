@@ -349,7 +349,6 @@ def waiting(db: Session, user: User) -> dict[str, int]:
         counts = {
             "deletion_requests": db.scalar(select(func.count(User.id)).where(pending_deletion)),
             "restart_requests": progress_service.count_restarts(db),
-            "extensions": extension_service.count_waiting(db, user),
         }
     return {tool: n for tool, n in counts.items() if n}
 

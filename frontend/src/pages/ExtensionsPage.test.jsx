@@ -9,9 +9,8 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 const request = (over = {}) => ({
   id: 4, group_name: "Land Chain", thesis_code: "T12345678", phase: "P1", days: 5, reason: "A strike delayed our survey.",
-  requested_by: "Ada", created_at: "2026-12-01T10:00:00Z", state: "coordinator", state_label: "Waiting for the coordinator",
-  supervisor_name: "Dr. A", supervisor_supports: true, supervisor_note: "Fair", decided_at: null, new_due_at: null,
-  can_give_opinion: false, can_decide: false, ...over,
+  requested_by: "Ada", created_at: "2026-12-01T10:00:00Z", state: "supervisor", state_label: "Waiting for the supervisor",
+  supervisor_name: "Dr. A", supervisor_note: "", decided_at: null, new_due_at: null, can_decide: false, ...over,
 });
 const page = (over = {}) => ({ requests: [], can_ask: false, ask_block: null, max_days: 14, min_reason: 20, max_reason: 2000, ...over });
 
@@ -31,11 +30,18 @@ describe("ExtensionsPage (F15)", () => {
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
-  it("lets the coordinator approve after the supervisor's opinion", async () => {
+  it("lets the supervisor approve with a note", async () => {
     api.mockResolvedValue(page({ requests: [request({ can_decide: true })] }));
-    renderPage(<ExtensionsPage />, { role: "coordinator" });
-    expect(await screen.findByText(/Dr. A supports this/)).toBeTruthy();
+    renderPage(<ExtensionsPage />, { role: "faculty" });
+    fireEvent.change(await screen.findByLabelText("Note for the group (optional)"), { target: { value: "Fair" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(api).toHaveBeenCalledWith("/extensions/4/decision", { method: "POST", body: { approve: true } }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/extensions/4/decision", { method: "POST", body: { approve: true, note: "Fair" } }));
+  });
+
+  it("shows the coordinator a decided request with no actions", async () => {
+    api.mockResolvedValue(page({ requests: [request({ state: "approved", state_label: "Approved", supervisor_note: "Fair" })] }));
+    renderPage(<ExtensionsPage />, { role: "coordinator" });
+    expect(await screen.findByText("Dr. A: “Fair”")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });
