@@ -248,6 +248,20 @@ def test_comments_and_replies_are_rate_limited_per_user(client, db, monkeypatch)
     assert client.post(replies, headers=h, json={"body": "The student has their own"}).status_code == 204
 
 
+def test_comments_have_a_daily_cap_too(client, db, monkeypatch):
+    # The minute limit alone lets one user use up the day's email quota in minutes.
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "COMMENTS_PER_USER_DAY", 2)
+    h, sup = supervised_student(client, db, "s@x.com")
+    upload(client, h)
+    url = f"/api/proposals/versions/{_latest(client, h)['id']}/threads"
+    for body in ("One", "Two"):
+        assert client.post(url, headers=sup, json={"section": "general", "body": body}).status_code == 204
+    r = client.post(url, headers=sup, json={"section": "general", "body": "Three"})
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) > 60  # waits for the day window, not the minute
+
+
 def test_a_pasted_no_break_space_in_a_comment_is_a_space(client, db):
     h, sup = supervised_student(client, db, "s@x.com")
     upload(client, h)

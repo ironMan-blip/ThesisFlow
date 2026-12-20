@@ -29,6 +29,9 @@ KNOWN_IPS_PER_ACCOUNT = 5
 UPLOADS_PER_USER = 30
 # Per user, review comments and replies together: each one is an alert and an email to everyone on the thesis.
 COMMENTS_PER_USER = 20
+# And per day: the minute limit alone still lets one user send ~100 emails a minute, enough to use up the
+# SMTP daily quota (Gmail ~500) in minutes and stop everyone's sign-up and reset codes.
+COMMENTS_PER_USER_DAY = 100
 DAY_SECONDS = 24 * 60 * 60
 # Wrong emailed codes (sign-up and password reset), per IP and per sign-up email, a day. Each sign-up only gets 10
 # tries, but a lapsed one can register again with fresh tries, and many emails can be tried at once: these cap the total.
