@@ -56,9 +56,11 @@ class DeletionReasonIn(BaseModel):
     @classmethod
     def visible_reason(cls, v: str) -> str:
         # Same rule as names and comments: 20 zero-width or control characters must not count as a reason.
-        v = plain(v)
+        v = plain(v).strip()
         if not any(c.isalnum() for c in v) or not all(c.isprintable() or c in "‌‍\n\t" for c in v):
             raise ValueError("Reason must contain letters and no hidden or control characters")
+        if len(v) < MIN_REASON_CHARS:  # again: plain() drops soft hyphens, which counted toward the length above
+            raise ValueError(f"Reason must be at least {MIN_REASON_CHARS} characters")
         return v
 
 

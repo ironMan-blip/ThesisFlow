@@ -295,6 +295,8 @@ def change_password(db: Session, user: User, current: str, new: str, ip: str) ->
         # ensure_admin resets it to ADMIN_PASSWORD on every start, so a change here would silently undo itself.
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The coordinator's password is ADMIN_PASSWORD in .env")
     check_current_password(db, user, current, ip)
+    if new == current:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a new password, not your current one")
     user.password_hash = hash_password(new)
     user.reset_code_hash, user.reset_attempts = None, 0
     db.commit()
@@ -363,6 +365,9 @@ def reset_password(db: Session, id_number: str, code: str, new: str, ip: str, de
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
     for key, _ in guesses:
         rate_limit.unhit(key)
+    if verify_password(new, user.password_hash):
+        db.rollback()  # the code stays valid, so they can pick another password with it
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a new password, not your current one")
     # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
     user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
     db.commit()

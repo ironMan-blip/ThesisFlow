@@ -147,5 +147,7 @@ def reply(db: Session, user: User, thread_id: int, body: str) -> None:
 
 def resolve(db: Session, user: User, thread_id: int) -> None:
     thread, _ = _thread(db, user, thread_id)
+    if thread.resolved:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This comment is already resolved")
     thread.resolved = True
     db.commit()

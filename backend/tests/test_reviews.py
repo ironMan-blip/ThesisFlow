@@ -45,6 +45,7 @@ def test_supervisor_comments_student_replies_and_decides(client, db):
     assert [c["body"] for c in v["threads"][0]["comments"]] == ["Which dataset?", "MNIST"]
 
     assert client.post(f"/api/proposals/threads/{thread['id']}/resolve", headers=sup).status_code == 204
+    assert client.post(f"/api/proposals/threads/{thread['id']}/resolve", headers=sup).status_code == 409
     assert client.post(f"/api/proposals/threads/{thread['id']}/resolve", headers=h).status_code == 403
     assert client.post(f"/api/proposals/threads/{thread['id']}/comments", headers=h, json={"body": "more"}).status_code == 409
 

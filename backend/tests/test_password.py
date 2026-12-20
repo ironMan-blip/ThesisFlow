@@ -18,6 +18,8 @@ def test_change_password_ends_older_sessions_and_keeps_this_one(client, db):
     res = client.put("/api/auth/password", headers=old, json={"current_password": "Wrong1234", "new_password": NEW})
     assert (res.status_code, res.json()["detail"]) == (400, "Wrong current password")
     assert client.put("/api/auth/password", headers=old, json={"current_password": "Password123", "new_password": "weak"}).status_code == 422
+    res = client.put("/api/auth/password", headers=old, json={"current_password": "Password123", "new_password": "Password123"})
+    assert (res.status_code, res.json()["detail"]) == (422, "Choose a new password, not your current one")
 
     res = client.put("/api/auth/password", headers=old, json={"current_password": "Password123", "new_password": NEW})
     assert res.status_code == 200
@@ -42,6 +44,9 @@ def test_reset_with_emailed_code(client, db):
 
     body = {"id_number": id_number, "code": "000000", "new_password": NEW}
     assert client.post("/api/auth/password-reset/confirm", json=body).status_code == 400
+    # The current password is refused, and the code still works for a new one.
+    same = {**body, "code": CODE, "new_password": "Password123"}
+    assert client.post("/api/auth/password-reset/confirm", json=same).status_code == 422
     assert client.post("/api/auth/password-reset/confirm", json={**body, "code": CODE}).status_code == 204
     assert client.get("/api/auth/me", headers=headers).status_code == 401  # old sessions end
     assert login(client, id_number, NEW).status_code == 200
