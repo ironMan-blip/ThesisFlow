@@ -46,6 +46,7 @@ Short list of everything ThesisFlow does. Full rules for each item are in [Featu
 - Frozen students can request a restart; once approved, they start fresh at P1 next semester (old thesis archived).
 - P3 deferral by the supervisor (panel members later): once = P3 again, twice = frozen, never = completed.
 - **Start next semester** (coordinator) applies progression, keeps deadlines and opens a new P1 registration week.
+- Deadline extensions (F15): a group asks for up to 14 more days; its supervisor's decision is final; one per deadline.
 
 **Proposal submission**
 - Upload title, abstract and PDF to the current phase while its grace period is open.
@@ -212,7 +213,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
   - a **late penalty** in percent per day (0 to 100).
 - A deadline must end (due date plus grace) in the future, and P1 can only be due after P1 registration closes.
 - Once the due date has passed, the late penalty can only be lowered, never raised, so work already handed in late never costs more.
-- A phase the coordinator closes refuses uploads, so it can't be closed while one of its deadlines is still running (a group held to it, grace not over), and it takes no new deadline until it is opened again. Starting a semester with a phase closed is refused the same way if a group that hasn't submitted still works to a running deadline in it. So no group is frozen for a deadline it couldn't upload to.
+- A phase the coordinator closes refuses uploads, so it can't be closed while one of its deadlines is still running (a group held to it, grace not over), and it takes no new deadline until it is opened again. Starting a semester with a phase closed is refused the same way if a group that hasn't submitted still works to a running deadline in it. So no group is frozen for a deadline it couldn't upload to. A group with an approved extension can still upload until its own extended due date, phase closed or not.
 - Phase deadlines are independent: any phase can be due before or after another. In one semester P1, P2 and P3 students each work to their own phase's deadline.
 - Each semester has its own P1, P2 and P3 deadlines; the coordinator picks which semester to view and edit on **Deadlines**. A semester's deadlines fall in week 2 of the next one, so a group works to the deadline of the semester it registered for P1 in (or moved into its phase in), even after the next semester starts. New groups registering in the next semester get that semester's deadlines.
 - Everyone sees each phase's status: **not set**, **open**, **in grace**, or **closed**, with a live countdown ("Due in" while open, "Grace ends in" during grace).
@@ -261,7 +262,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
   - Wrong emailed codes (sign-up and password reset): 100 a day per IP, and 20 a day per sign-up email from one IP across sign-ups, so registering again for fresh tries or guessing many emails at once doesn't add up, and guesses from elsewhere can't lock the owner out. `.test` addresses (Mailpit) don't count. A password reset from a browser that logged in to that account before (its `tf_device` cookie) skips the per-IP cap, so someone else on the same IP can't lock the owner out; the account's own 10 a day still apply.
   - Code emails (sign-up, resend, reset) to real addresses: 50 a day per IP, so nobody can use up the SMTP daily quota. `.test` addresses (Mailpit) don't count.
   - **Forgot password?** does its work after the reply is sent, so the reply's timing can't tell which IDs have accounts.
-  - Review comments and replies: 20 per user (each one emails everyone on the thesis).
+  - Review comments and replies: 20 a minute and 100 a day per user (each one emails everyone on the thesis, so this guards the SMTP daily quota).
   - Any other `/api/` path: 300 per logged-in user (per IP when not logged in), so users behind one shared IP don't block each other.
   - Over the limit returns `429` with a `Retry-After` header. Counters live in Redis, so they are shared by every backend process and survive restarts. Each process also counts in memory, so if Redis is down the app keeps working and limits still apply, and guesses made during the outage still count once Redis is back (Redis is retried every 10 seconds).
   - The Vite proxy overwrites `X-Forwarded-For` with the real client IP, so a client cannot dodge the limit by sending its own header. The backend port is bound to `127.0.0.1` only, because it trusts that header.
@@ -321,9 +322,16 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 ### 15. Notifications and email (F14)
 
 - Every role has a **bell** (sidebar on desktop, top bar on phones) with an unread count, the latest 30 alerts and **Mark all read**. Opening an alert marks it read and goes to its page. It polls `GET /api/notifications` every 30 s and on tab focus.
-- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator), and account steps to the account owner (sign-up approved; deletion scheduled by the coordinator, approved, rejected or cancelled). A rejected sign-up has no account left to hold an alert, so only its email is queued, with the same retries, and its address is dropped once sent.
+- Alerts are made in the same transaction as the change they report: a new proposal version, a review decision, a section comment or reply (to everyone on the thesis but the person who did it), a title change request (supervisor) and its decision (group), a deadline set or changed by the coordinator (students of the groups held to it), a logged expense (supervisor) and its decision (group), group invitations, declines and new members, a logged meeting (everyone on the thesis but the logger), an extension request (supervisor) and its decision (everyone on the thesis), and each supervisor-request step (request and withdrawal to the supervisor; confirmed or moved on to the group; a queued group to the coordinator), and account steps to the account owner (sign-up approved; deletion scheduled by the coordinator, approved, rejected or cancelled). A rejected sign-up has no account left to hold an alert, so only its email is queued, with the same retries, and its address is dropped once sent.
 - **Reminders** go to groups that haven't submitted, 3 days and 1 day before their own due date (an extension counts). Each goes out once per due date: moving a deadline sends fresh ones.
 - Each alert is also **emailed over SMTP**, unless the user turns off **Email me these too** in the bell. A background loop sends waiting emails every minute (codes first, ahead of any backlog of alerts), one SMTP login per server per round. Each email goes over the primary server, or the backup if the primary fails for any reason (down, login refused, Gmail's daily quota, rejected); each is sent under a row lock and marked sent right after, so it is never sent twice, and a failure is retried up to 5 times. Emails (plain text and HTML) carry the alert's title, its body and a link to its page at `APP_URL`. Bodies quote what users wrote, so every web address in them (links, bare domains, full-width or ideographic dots like `evil。com`, bare IPv4 addresses) is replaced by "[link removed, see ThesisFlow]": the only link is the app's own. A failing notification job never stops the others. A server that is down is skipped for the rest of the round; if every server is down, the round stops and no email loses a try. Direct emails to someone without an account (a sign-up's code, rejection or expiry) are sent as soon as they are queued, and dropped once sent or after their 5 tries; a code's email still unsent when the code stops working is dropped too, never sent late. A new code drops the unsent email of the code it replaces. **Fake mail:** an email to a `.test` address (reserved for testing, so no real inbox has one) never goes to the SMTP servers: with `FAKE_MAIL_HOST` set (docker-compose sets it to its `mailpit` service) it goes to that mail catcher, else it is dropped. Read it at http://localhost:8025. To set up email, run `scripts/setup-email.sh`: it walks you through the Gmail app password and the Brevo backup, writes `.env`, recreates the backend and sends a test email through each server. Without `SMTP_HOST` emails are only logged and dropped, so setting it up later sends no backlog; the bell still works.
+
+### 16. Deadline extensions (F15)
+
+- On **Deadline extensions** (`/extensions`) a group member asks for **1 to 14 more days** on the group's current phase deadline, with a reason. The group's **supervisor** approves or rejects it, with an optional note (up to 500 characters). That decision is **final**; the coordinator sees every request but doesn't take part.
+- A request is refused (`409`, with the reason shown on the page) when the group isn't active, its deadline isn't set or isn't held to it, it is frozen, it already submitted, it already got an extension on this deadline, or it already has a request waiting. The same checks run again on approval.
+- Approval sets the group milestone's `extended_due_at` at once and alerts everyone on the thesis; only that group's due date moves. Reminders and uploads follow the new date.
+- **Start next semester** waits for a running extension (at most 14 days), and requests still waiting at rollover become `lapsed`.
 
 ## How it works
 
@@ -339,7 +347,8 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 | `feedback_comments` | One message in a thread: the opening comment or a reply, with `author_id` (`SET NULL` on account deletion) and `body`. |
 | `semesters` | One row per semester; the newest is the current one. Its `started_at` opens the one-week P1 registration. |
 | `milestone_templates` | The deadline for each phase and semester (one row per phase and semester): due time, grace days, penalty per day. `theses.deadline_semester_id` says which semester's deadline a group works to (empty = the current one). |
-| `group_milestones` | A thesis group's milestone for its phase in one semester: `submitted_at` and an optional `extended_due_at` (for future deadline extensions, F15). |
+| `group_milestones` | A thesis group's milestone for its phase in one semester: `submitted_at` and an optional `extended_due_at` (set by an approved extension, F15). |
+| `extension_requests` | A group's request for more time (`thesis_id`, `semester_id`, `phase`, `days`, `reason`, requester), its `state` (`supervisor`, `approved`, `rejected`, `lapsed`), the supervisor's note, `decided_at` and `new_due_at`. At most one waiting per group. |
 | `deliverables` | Links a group milestone to the version that counts: always the latest upload for that phase. |
 | `expenses` | One cost of a thesis (`thesis_id`): category, description, `amount` (whole taka), `spent_on`, `status` (`pending`, `approved`, `rejected`), who submitted and decided it, the decision note, and the receipt (`receipt_name` as uploaded, `receipt_stored` on disk, `receipt_type`). |
 | `budgets` | The coordinator's budget cap in whole taka. At most one row; it applies to every group. |
@@ -378,7 +387,7 @@ It refuses (`409`) while any phase, or any group's extended deadline, is still o
 | Submitted P3, deferred | 1st deferral: P3 again (old upload no longer counts). 2nd: frozen. |
 | Submitted P3, not deferred | Thesis `completed`, phase cleared. |
 
-Then it keeps all deadlines, clears the P1 registration of groups not still working to an open P1 deadline and adds a new semester row (which opens a new P1 registration week). The response gives counts: `advanced`, `completed`, `deferred`, `frozen`, `restarted`.
+Then it lapses waiting extension requests, keeps all deadlines, clears the P1 registration of groups not still working to an open P1 deadline and adds a new semester row (which opens a new P1 registration week). The response gives counts: `advanced`, `completed`, `deferred`, `frozen`, `restarted`.
 
 ### Frontend behavior
 
@@ -480,6 +489,9 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | POST | `/api/expenses/{id}/approve`, `/reject` (`{note}` required) | the thesis's supervisor |
 | GET | `/api/expenses/{id}/receipt` | the thesis's students, supervisor and joined co-supervisor |
 | GET / PUT / DELETE | `/api/expenses/budget` (`{cap}`) | coordinator |
+| GET | `/api/extensions` (requests, and for students whether they can ask) | student (own group), faculty (groups they supervise), coordinator (all, read only) |
+| POST | `/api/extensions` (`{days, reason}`) | student |
+| POST | `/api/extensions/{id}/decision` (`{approve, note}`) | the group's supervisor |
 | GET | `/api/notifications` (unread count, latest 30, email setting) | any signed-in user, own only |
 | POST | `/api/notifications/{id}/read`, `/api/notifications/read` (all); both answer with the fresh inbox, same as `GET` | any signed-in user, own only |
 | PUT | `/api/notifications/settings` (`{email_notifications}`) | any signed-in user |
