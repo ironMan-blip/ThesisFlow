@@ -172,11 +172,11 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 
 ### 1. Accounts and login
 
-- Register with full name, email, a 8-digit ID number and password, as a **student** or **faculty**. Nobody can sign up as coordinator. The email must be a BRAC University one: `@g.bracu.ac.bd` for students, `@bracu.ac.bd` for faculty.
+- Register with full name, email, an 8-digit ID number and password, as a **student** or **faculty**. Nobody can sign up as coordinator. The email must be a BRAC University one: `@g.bracu.ac.bd` for students, `@bracu.ac.bd` for faculty.
 - Faculty must also give their **initials** (1 to 10 letters, stored in capitals, e.g. `ABK`), unique across faculty.
 - Password rules: 8 to 128 characters, at least one uppercase letter, one lowercase letter and one number, no spaces.
 - Emails are case-insensitive (stored lowercase) and must be unique.
-- ID numbers are exactly 8 digits and must be unique across students and faculty. Log in with ID number and password.
+- ID numbers are exactly 8 digits (`ID_DIGITS`; emailed codes are `CODE_DIGITS`, 6, both in `backend/app/models/user.py`) and must be unique across students and faculty. Log in with ID number and password.
 - Login sets the JWT (valid 24 hours by default) as an HttpOnly, `SameSite=Strict` cookie (`tf_session`, path `/api`), so page scripts can't read it. The response body also carries the token for Swagger and API clients, which send it as `Authorization: Bearer`. Writes signed only by the cookie must carry `X-ThesisFlow: 1`, a header another site can't add (CSRF); without it they get a 403. Login and sign-up run before any session exists, so they refuse requests a browser marks as sent from another site (`Sec-Fetch-Site`); API clients send no such header and pass.
 - **Coordinator account:** there is exactly one. It is created from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_ID_NUMBER` / `ADMIN_PASSWORD` when the backend starts, and its password is reset to `ADMIN_PASSWORD` if it changed. Changing `ADMIN_ID_NUMBER` or `ADMIN_EMAIL` updates that same account; it never adds a second one.
 
@@ -187,7 +187,7 @@ Supervisor and panel member are not account roles. A supervisor is a faculty use
 - Login with the right password before verifying opens the code form, or says the sign-up lapsed (register again).
 - Registering with an ID number or email that is taken or still waiting for its code gives one shared message, so sign-up can't reveal who has an account. The real applicant learns the status by logging in.
 - **Change password:** under **Account**, with the current password (`PUT /api/auth/password`, under the login limits). Every other session ends; this browser gets a fresh one. The coordinator's password is `ADMIN_PASSWORD` in `.env` and can't be changed here.
-- **Forgot password:** **Forgot password?** on the login page. `POST /api/auth/password-reset` with the ID number emails a 6-digit code to the account's address and always answers the same, so it can't reveal which IDs exist. `POST /api/auth/password-reset/confirm` with the ID, code and new password sets it and ends every session. A code works 30 minutes; a new one at most once a minute. Wrong codes count across codes: after 10, no new code is sent until a day after the last one, so asking again can't buy more guesses (at most 10 a day).
+- **Forgot password:** **Forgot password?** on the login page. `POST /api/auth/password-reset` with the ID number emails a 6-digit code to the account's address and always answers the same, so it can't reveal which IDs exist (an ID that isn't 8 digits gets a 422, a format check only). `POST /api/auth/password-reset/confirm` with the ID, code and new password sets it and ends every session. A code works 30 minutes; a new one at most once a minute. Wrong codes count across codes: after 10, no new code is sent until a day after the last one, so asking again can't buy more guesses (at most 10 a day).
 - An unverified sign-up holds its ID number, email and initials for its first **10 minutes**, so its owner has time to enter the code before anyone can knock it out. After that, a new sign-up with any of them replaces it, so nobody can keep an ID, email or initials from their owner by signing up with them and never verifying. A new sign-up with the same password under another email (a typo fixed) replaces it at once.
 - A sign-up not verified within 30 minutes lapses: a new sign-up replaces it, and a background job removes it within 5 minutes, so no name, address or password hash is kept of someone without an account.
 
@@ -436,7 +436,7 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 
 | Method | Path | Who |
 |--------|------|-----|
-| GET | `/api/auth/signup-options` (roles, email domains, password rules for the sign-up form) | anyone |
+| GET | `/api/auth/signup-options` (roles, email domains, password rules, ID and code digit counts for the sign-up form) | anyone |
 | POST | `/api/auth/register` | anyone |
 | POST | `/api/auth/login` | anyone |
 | POST | `/api/auth/logout` (ends all of this person's sessions) | logged in |
@@ -481,7 +481,7 @@ docs/           SRS, class diagram (SVG + PNG), contribution tracker
 | GET | `/api/expenses/{id}/receipt` | the thesis's students, supervisor and joined co-supervisor |
 | GET / PUT / DELETE | `/api/expenses/budget` (`{cap}`) | coordinator |
 | GET | `/api/notifications` (unread count, latest 30, email setting) | any signed-in user, own only |
-| POST | `/api/notifications/{id}/read`, `/api/notifications/read` (all) | any signed-in user, own only |
+| POST | `/api/notifications/{id}/read`, `/api/notifications/read` (all); both answer with the fresh inbox, same as `GET` | any signed-in user, own only |
 | PUT | `/api/notifications/settings` (`{email_notifications}`) | any signed-in user |
 
 Full request/response shapes are at http://localhost:5174/docs.
