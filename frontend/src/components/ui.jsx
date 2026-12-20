@@ -45,9 +45,9 @@ export function Logo({ light = false }) {
 // `intro` is one short line; `help` (a list of rules) folds away under "How this works" so pages open uncluttered.
 export function PageHeader({ title, intro, help }) {
   return (
-    <div>
-      <h1 className="text-[1.625rem] font-semibold leading-8 tracking-tight text-zinc-900 sm:text-[1.875rem] sm:leading-9">{title}</h1>
-      {intro && <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-zinc-500">{intro}</p>}
+    <div className="border-b border-base-300 pb-6">
+      <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 sm:text-[1.75rem] sm:leading-9">{title}</h1>
+      {intro && <p className="mt-1.5 max-w-2xl text-[15px] leading-relaxed text-zinc-500">{intro}</p>}
       {help && (
         <details className="group mt-4 max-w-2xl text-sm">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[13px] font-medium text-zinc-700 shadow-xs ring-1 ring-base-300 transition hover:text-zinc-900 hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none group-open:bg-zinc-900 group-open:text-white group-open:ring-zinc-900 [&::-webkit-details-marker]:hidden">

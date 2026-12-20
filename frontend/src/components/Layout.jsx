@@ -8,8 +8,8 @@ import NotificationBell, { useNotifications } from "./NotificationBell";
 const navClass = ({ isActive }) =>
   `group relative flex min-h-9 items-center gap-3 rounded-lg px-2.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none ${
     isActive
-      ? "bg-white font-medium text-zinc-900 shadow-xs ring-1 ring-zinc-200/80 [&>svg]:text-teal-700"
-      : "text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900 [&>svg]:text-zinc-400 hover:[&>svg]:text-zinc-600"
+      ? "bg-teal-50 font-medium text-teal-900 before:absolute before:inset-y-2 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-teal-700 [&>svg]:text-teal-700"
+      : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 [&>svg]:text-zinc-400 hover:[&>svg]:text-zinc-600"
   }`;
 
 // Loads the current user, guards child routes, and shows the sidebar and top bar.
@@ -108,17 +108,17 @@ export default function Layout() {
   // Same sidebar on desktop (fixed) and phones (drawer).
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 shrink-0 items-center justify-between px-5">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-base-300 px-5">
         <Link to="/" aria-label="ThesisFlow dashboard" className="rounded-lg focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none"><Logo /></Link>
         <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="btn btn-ghost btn-square btn-sm -mr-1 text-zinc-500 lg:hidden">
           <Icon>{ICONS.close}</Icon>
         </button>
       </div>
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pb-4 pt-1">
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
         <NavLink to="/" end className={navClass}><Icon className="size-[18px]">{ICONS.home}</Icon>Dashboard</NavLink>
         {sections.map(([label, keys]) => (
-          <div key={label} className="mt-6">
-            <h2 className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">{label}</h2>
+          <div key={label} className="mt-5">
+            <h2 className="mb-1 px-2.5 text-xs font-medium text-zinc-400">{label}</h2>
             <ul className="space-y-0.5">
               {keys.map((key) => (
                 <li key={key}>
@@ -137,10 +137,10 @@ export default function Layout() {
           </div>
         ))}
       </nav>
-      <div className="m-3 flex items-center gap-1 rounded-xl bg-white p-1.5 shadow-xs ring-1 ring-zinc-200/80">
+      <div className="flex items-center gap-1 border-t border-base-300 p-3">
         {hasAccount ? (
           <NavLink to="/account" aria-label={`Account: ${user.full_name}`}
-            className={({ isActive }) => `flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none ${isActive ? "bg-zinc-50" : ""}`}>
+            className={({ isActive }) => `flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none ${isActive ? "bg-zinc-100" : ""}`}>
             {who}
           </NavLink>
         ) : (
@@ -159,19 +159,19 @@ export default function Layout() {
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-zinc-200/70 bg-zinc-100/70 lg:block">{sidebar}</aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-base-300 bg-base-100 lg:block">{sidebar}</aside>
 
       {/* Phones and tablets: slide-in drawer. Rendered only when open, so it is out of the tab order otherwise. */}
       {menuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in" onClick={() => setMenuOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-zinc-50 shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left">{sidebar}</aside>
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-base-100 shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left">{sidebar}</aside>
         </div>
       )}
 
       <div className="lg:pl-64">
         {/* One top bar for every size: menu and logo on phones, where you are on desktop; the bell on both. */}
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-zinc-200/70 bg-white/80 px-4 backdrop-blur-md sm:px-8">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-base-300 bg-base-100/85 px-4 backdrop-blur-md sm:px-8">
           <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="btn btn-ghost btn-square btn-sm -ml-1 text-zinc-600 lg:hidden">
             <Icon>{ICONS.menu}</Icon>
           </button>
@@ -186,7 +186,7 @@ export default function Layout() {
         </header>
 
         <main id="main">
-          <div key={pathname} className="mx-auto max-w-5xl px-4 pt-8 pb-16 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 sm:px-8 sm:pt-10">
+          <div key={pathname} className="mx-auto max-w-6xl px-4 pt-8 pb-20 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 sm:px-8 sm:pt-10">
             <Outlet context={{ user, inbox: inbox.data, refreshInbox: inbox.refresh }} />
           </div>
         </main>
