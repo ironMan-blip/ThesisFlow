@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.config import settings
 from app.models.milestone import Phase
-from app.models.user import DELETION_DAYS, VERIFY_MINUTES, Role
+from app.models.user import CODE_DIGITS, DELETION_DAYS, ID_DIGITS, VERIFY_MINUTES, Role
 from app.passwords import MAX_PASSWORD, MIN_PASSWORD, PASSWORD_HINT, check_strength
 from app.text import plain
 
@@ -24,6 +24,13 @@ TEST_EMAIL_DOMAINS = {Role.student: "g.bracu.test", Role.faculty: "bracu.test"}
 def email_domains(role: Role) -> list[str]:
     return [EMAIL_DOMAINS[role]] + ([TEST_EMAIL_DOMAINS[role]] if settings.fake_mail_host else [])
 MAX_INITIALS = 10  # faculty only
+CODE_PATTERN = rf"^[0-9]{{{CODE_DIGITS}}}$"
+
+
+def check_id_number(v: str) -> str:
+    if not (len(v) == ID_DIGITS and v.isascii() and v.isdigit()):
+        raise ValueError(f"ID number must be exactly {ID_DIGITS} digits")
+    return v
 
 
 class SignupRoleOut(BaseModel):
@@ -47,6 +54,8 @@ class SignupOptionsOut(BaseModel):
     max_password: int = MAX_PASSWORD
     password_hint: str = PASSWORD_HINT
     max_initials: int = MAX_INITIALS
+    id_digits: int = ID_DIGITS
+    code_digits: int = CODE_DIGITS
 
 
 class DeletionReasonIn(BaseModel):
@@ -56,9 +65,11 @@ class DeletionReasonIn(BaseModel):
     @classmethod
     def visible_reason(cls, v: str) -> str:
         # Same rule as names and comments: 20 zero-width or control characters must not count as a reason.
-        v = plain(v)
+        v = plain(v).strip()
         if not any(c.isalnum() for c in v) or not all(c.isprintable() or c in "‌‍\n\t" for c in v):
             raise ValueError("Reason must contain letters and no hidden or control characters")
+        if len(v) < MIN_REASON_CHARS:  # again: plain() drops soft hyphens, which counted toward the length above
+            raise ValueError(f"Reason must be at least {MIN_REASON_CHARS} characters")
         return v
 
 
@@ -111,10 +122,8 @@ class UserCreate(BaseModel):
 
     @field_validator("id_number")
     @classmethod
-    def eight_digits(cls, v: str) -> str:
-        if not (len(v) == 8 and v.isascii() and v.isdigit()):
-            raise ValueError("ID number must be exactly 8 digits")
-        return v
+    def id_digits(cls, v: str) -> str:
+        return check_id_number(v)
 
     @field_validator("password")
     @classmethod
@@ -175,7 +184,7 @@ class VerifyEmailIn(BaseModel):
 
     id_number: str = Field(max_length=32)
     password: str = Field(max_length=1024)
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    code: str = Field(pattern=CODE_PATTERN)
 
 
 class ResendCodeIn(BaseModel):
@@ -202,12 +211,18 @@ class PasswordResetRequestIn(BaseModel):
 
     id_number: str = Field(max_length=32)
 
+    # Format only, so a typo is reported instead of silently emailing nobody; says nothing about which IDs exist.
+    @field_validator("id_number")
+    @classmethod
+    def id_digits(cls, v: str) -> str:
+        return check_id_number(v)
+
 
 class PasswordResetIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id_number: str = Field(max_length=32)
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    code: str = Field(pattern=CODE_PATTERN)
     new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
 
     @field_validator("new_password")
@@ -219,9 +234,16 @@ class PasswordResetIn(BaseModel):
 class DeletionRequestOut(UserOut):
     deletion_requested_at: datetime
 
+    # Waiting: approve or reject. Approved: it runs by itself on its date, so the coordinator can only cancel it.
+    @computed_field
+    @property
+    def can_approve(self) -> bool:
+        return self.deletion_state == "requested"
+
 
 class RestartRequestOut(UserOut):
     restart_requested_at: datetime
+    can_approve: bool = True  # listed only while waiting for a decision
 
 
 class Token(BaseModel):

@@ -50,22 +50,18 @@ export default function NotificationBell({ inbox, align = "left", className = ""
   if (!data) return null;
   const waiting = Object.entries(data.waiting);
   const { badge, waiting_total: pending } = data;
-  const write = (path, body) => api(path, { method: body ? "PUT" : "POST", body }).catch(() => {});
+  // Every write answers with the fresh inbox; a failed one falls back to a refetch.
+  const write = (path, body) =>
+    api(path, { method: body ? "PUT" : "POST", body }).then((next) => (next ? setData(next) : refresh()), refresh);
 
-  const openItem = async (n) => {
+  const openItem = (n) => {
     setOpen(false);
-    if (!n.read) await write(`/notifications/${n.id}/read`);
-    refresh();
+    if (n.read) refresh();
+    else write(`/notifications/${n.id}/read`);
     if (n.link) navigate(n.link);
   };
-  const readAll = async () => {
-    await write("/notifications/read");
-    refresh();
-  };
-  const setEmail = async (e) => {
-    const next = await write("/notifications/settings", { email_notifications: e.target.checked });
-    if (next) setData(next);
-  };
+  const readAll = () => write("/notifications/read");
+  const setEmail = (e) => write("/notifications/settings", { email_notifications: e.target.checked });
 
   return (
     <div ref={box} className={`relative ${className}`}>

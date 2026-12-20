@@ -11,7 +11,7 @@ from app.config import Settings, settings
 from app.database import get_db
 from app.main import app
 from app.models.notification import EmailOutbox
-from app.models.user import Role, User
+from app.models.user import SIGNUP_HOLD, Role, User
 from app.security import CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE, device_account, hash_password
 from app.services import account_service, auth_service
 from app.services.auth_service import REGISTER_TAKEN
@@ -51,7 +51,7 @@ def test_register_login_me(client, db):
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["role"] == "student"
-    assert me.json()["tools"] == ["thesis", "teammates", "suggestions", "proposal", "review", "deadlines", "meetings", "expenses", "novelty", "account"]
+    assert me.json()["tools"] == ["thesis", "teammates", "suggestions", "proposal", "review", "deadlines", "extensions", "meetings", "work_log", "rubrics", "expenses", "novelty", "account"]
     assert me.json()["phase"] is None  # the phase is the thesis group's: none before a thesis
 
 
@@ -129,6 +129,7 @@ def test_signup_options_match_rules(client):
         {"role": "faculty", "email_domain": "bracu.ac.bd", "test_email_domain": None, "needs_initials": True},
     ]
     assert opts["min_password"] == 8 and opts["verify_minutes"] == 30
+    assert (opts["id_digits"], opts["code_digits"]) == (8, 6)
 
 
 def test_expired_request_frees_initials(client, db):
@@ -205,16 +206,45 @@ def test_a_verified_sign_up_is_an_account_that_cant_be_registered_again(client, 
 
 def test_an_unverified_sign_up_cant_squat_an_id_or_initials(client, db):
     # Someone without the owner's inbox signs up with their ID and initials under another email, and re-registers
-    # each time it lapses. The real owner's sign-up replaces it instead of waiting forever.
+    # each time it lapses. Once its hold is over, the real owner's sign-up replaces it instead of waiting forever.
     squat = register(client, email="squat@bracu.ac.bd", role="faculty", initials="MMR", password="Squatter123").json()["id"]
+    db.get(User, squat).created_at -= SIGNUP_HOLD
+    db.commit()
     r = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR")
     assert r.status_code == 201 and db.get(User, squat) is None
     assert verify(client).status_code == 200
     assert verify(client, password="Squatter123").status_code == 401  # the squatter's sign-up is gone
-    # A sign-up still waiting for the same email's code is kept: replacing it would give a code guesser fresh tries.
+    # A sign-up still waiting for the same email's code is kept during its hold: replacing it at once would give a
+    # code guesser fresh tries, and its own password doesn't change that.
     assert register(client, email="s@g.bracu.ac.bd", id_number="33333333").status_code == 201
     r = register(client, email="s@g.bracu.ac.bd", id_number="44444444")
     assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
+
+
+def test_a_waiting_sign_up_cant_be_knocked_out_during_its_hold(client, db):
+    # The owner registers and waits for the code; someone else registers the same ID (or initials) under another email.
+    owner = register(client, email="owner@bracu.ac.bd", role="faculty", initials="MMR").json()["id"]
+    for other in ({"id_number": "12345678", "initials": "ZZ"}, {"id_number": "87654321", "initials": "MMR"}):
+        r = register(client, email="x@bracu.ac.bd", role="faculty", password="Squatter123", **other)
+        assert r.status_code == 409 and r.json()["detail"] == REGISTER_TAKEN
+    assert db.get(User, owner) is not None
+    # The same victim email from another ID is held too, and freed once the hold is over.
+    r = register(client, email="owner@bracu.ac.bd", id_number="87654321", role="faculty", initials="QQ", password="Squatter123")
+    assert r.status_code == 409
+    db.get(User, owner).created_at -= SIGNUP_HOLD
+    db.commit()
+    r = register(client, email="owner@bracu.ac.bd", id_number="87654321", role="faculty", initials="QQ", password="Squatter123")
+    assert r.status_code == 201
+    db.expire_all()
+    assert db.get(User, owner) is None
+
+
+def test_a_typo_in_the_email_can_be_fixed_at_once_with_the_same_password(client, db):
+    typo = register(client, email="ownr@g.bracu.ac.bd").json()["id"]
+    assert register(client, email="owner@g.bracu.ac.bd").status_code == 201  # same ID and password
+    db.expire_all()
+    assert db.get(User, typo) is None
+    assert verify(client).status_code == 200
 
 
 def test_register_rejects_bad_email_and_weak_password(client):
@@ -249,7 +279,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     assert client.post("/api/auth/me/deletion-request", headers=student).status_code == 422  # no reason
     r = client.post("/api/auth/me/deletion-request", headers=student, json={"reason": "  bye  "})
     assert r.status_code == 422 and r.json()["detail"].startswith("reason:")  # one word isn't a reason
-    for hidden in ("​" * 25, "Leaving the course\x01\x01\x01"):  # invisible padding isn't a reason either
+    for hidden in ("​" * 25, "Leaving the course\x01\x01\x01", "Leaving now" + "\xad" * 15):  # invisible padding isn't a reason either
         assert client.post("/api/auth/me/deletion-request", headers=student, json={"reason": hidden}).status_code == 422
     r = client.post("/api/auth/me/deletion-request", headers=student, json=DELETION)
     me = r.json()
@@ -262,6 +292,7 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     pending = client.get("/api/auth/deletion-requests", headers=coord).json()
     assert [(p["email"], p["deletion_reason"]) for p in pending] == [("s@b.com", REASON["reason"])]
     uid = pending[0]["id"]
+    assert pending[0]["can_approve"] is True
     alert = client.get("/api/notifications", headers=coord).json()["items"][0]
     assert (alert["title"], alert["link"]) == ("Account deletion request", "/deletion-requests")
     assert client.get("/api/notifications", headers=coord).json()["waiting"] == {"deletion_requests": 1}
@@ -270,6 +301,8 @@ def test_account_deletion_needs_a_reason_approval_and_7_days(client, db, tmp_pat
     approved = client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord)
     assert approved.status_code == 200 and approved.json()["deletion_executes_at"] is not None
     assert approved.json()["deletion_state"] == "approved"
+    # Still listed, but only to cancel.
+    assert [p["can_approve"] for p in client.get("/api/auth/deletion-requests", headers=coord).json()] == [False]
     assert client.post(f"/api/auth/deletion-requests/{uid}/approve", headers=coord).status_code == 404  # once
     assert client.get("/api/notifications", headers=coord).json()["waiting"] == {}  # decided, though its alert may still be unread
     assert account_service.run_due_deletions(db) == 0  # approved, but the 7 days aren't over

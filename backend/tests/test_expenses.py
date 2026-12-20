@@ -101,6 +101,12 @@ def test_validation(client, db):
     assert (status(amount=MAX_AMOUNT), status(spent_on=today().isoformat())) == (201, 201)  # the edges are fine
 
 
+def test_a_receipt_named_with_a_leading_dot_gets_a_plain_name(client, db):
+    s = group(client, db)[0]
+    res = add(client, s, 1, receipt=(".pdf", PDF, "application/pdf"))
+    assert res.json()["expenses"][0]["receipt_name"] == "receipt.pdf"  # ".pdf" would save as a hidden file
+
+
 def test_receipts_are_checked_scanned_and_only_the_right_people_open_them(client, db, monkeypatch):
     s, sup, _, tid = group(client, db)
     res = add(client, s, 100, receipt=("..\\evil/inv.pdf", PDF, "application/pdf"))

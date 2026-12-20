@@ -25,7 +25,7 @@ from app.models.proposal import ProposalVersion
 from app.models.semester import Semester
 from app.models.thesis import FORMED, UNREGISTERED, Thesis, ThesisStatus
 from app.models.user import Role, User
-from app.services import notification_service
+from app.services import extension_service, notification_service
 
 
 NEXT_PHASE = {Phase.P1: Phase.P2, Phase.P2: Phase.P3}
@@ -132,6 +132,15 @@ def _milestone(db: Session, thesis: Thesis, create: bool = False) -> GroupMilest
         db.add(gm)
         db.flush()
     return gm
+
+
+def extend(db: Session, thesis: Thesis, days: int) -> datetime:
+    """An approved extension (F15): the group gets `days` more from its due date, or from now if that has passed.
+    Returns the new due date. No commit."""
+    s = thesis_standing(db, thesis)
+    gm = _milestone(db, thesis, create=True)
+    gm.extended_due_at = max(s.due_at, _now()) + timedelta(days=days)
+    return gm.extended_due_at
 
 
 def phase_uploads(user: User):
@@ -275,6 +284,7 @@ def next_semester(db: Session) -> dict[str, int]:
             status.HTTP_409_CONFLICT,
             f"A deadline extension for {', '.join(sorted(still_open))} is still running, wait until it ends",
         )
+    extension_service.lapse_open(db)
     restarted = 0
     for user in _students(db):
         if user.restart_approved:
@@ -318,7 +328,10 @@ def advance_phases(db: Session, now: datetime | None = None) -> dict[str, int]:
             _withdraw_co_supervisor(thesis)
             result["frozen"] += 1
         elif s.submitted_at is None:
-            continue  # nothing due this semester: same phase again
+            if not (s.closes_at and now <= s.closes_at):
+                # No deadline running (never set, or closed before the phase started): the new semester's applies.
+                thesis.deadline_semester_id = None
+            continue  # same phase again
         elif thesis.phase in NEXT_PHASE:
             thesis.phase, thesis.phase_started_at, thesis.deadline_semester_id = NEXT_PHASE[thesis.phase], now, None
             result["advanced"] += 1

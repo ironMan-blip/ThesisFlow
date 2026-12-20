@@ -69,7 +69,7 @@ export default function ProposalPage() {
           <fieldset disabled={!!proposal?.upload_block} className="min-w-0 space-y-5">
           <label className="fieldset">
             Title
-            <input key={`t-${proposal?.title}`} name="title" required maxLength={255} defaultValue={proposal?.title ?? ""}
+            <input key={`t-${proposal?.title}`} name="title" required maxLength={proposal?.max_title_chars} defaultValue={proposal?.title ?? ""}
               placeholder="Working title of your thesis" className="input w-full" />
           </label>
           <label className="fieldset">
@@ -132,7 +132,7 @@ export default function ProposalPage() {
                     <VersionInfo v={v} abstract />
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <ReviewBadge v={v} />
-                      <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                      <button onClick={() => get(v)} aria-label={`Download v${v.version_no}`} className="btn btn-sm">Download</button>
                     </div>
                   </div>
                 </li>
@@ -184,7 +184,7 @@ function TitleChange({ proposal, setProposal }) {
         <form onSubmit={submit} className="space-y-4">
           <label className="fieldset">
             New title
-            <input name="title" required maxLength={255} defaultValue={proposal.title} className="input w-full" />
+            <input name="title" required maxLength={proposal.max_title_chars} defaultValue={proposal.title} className="input w-full" />
           </label>
           <label className="fieldset">
             New abstract

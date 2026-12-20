@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app import rate_limit
 from app.config import settings
 from app.models.user import (
-    MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, VERIFY_MINUTES, Role, User,
+    CODE_DIGITS, MAX_WRONG_CODES, RESEND_AFTER, RESET_LOCKOUT, RESET_MINUTES, RESET_WINDOW, SIGNUP_HOLD, SIGNUP_HOLD_MINUTES,
+    VERIFY_MINUTES, Role, User,
 )
 from app.schemas.user import MAX_PASSWORD, UserCreate
 from app.security import create_access_token, hash_password, verify_password
@@ -22,7 +23,8 @@ _DUMMY_HASH = hash_password("timing-equaliser")
 # logs in with their password: login (which needs that password) then says whether the code is still awaited or expired.
 REGISTER_TAKEN = (
     "This ID number, email or initials can't be registered. If you already applied, log in with your password to see "
-    "your request's status. If you didn't, contact the coordinator"
+    f"your request's status. A sign-up still waiting for its code holds them for up to {SIGNUP_HOLD_MINUTES} minutes, "
+    "so try again after that. If it still fails, contact the coordinator"
 )
 CODE_SUBJECT = "Your ThesisFlow verification code"
 # Login sends this as detail.reason (with detail.message): the page then asks for the emailed code.
@@ -30,11 +32,11 @@ VERIFY_EMAIL = "verify_email"
 
 
 def new_code() -> str:
-    return f"{secrets.randbelow(10**6):06d}"
+    return f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
 
 
 def _code_hash(user: User, code: str) -> str:
-    # Keyed, so the stored hash of a 6-digit code can't be reversed by trying all million codes without the secret.
+    # Keyed, so the stored hash of a short numeric code can't be reversed by trying all million codes without the secret.
     return hmac.new(settings.jwt_secret.encode(), f"{user.id_number}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
@@ -79,6 +81,11 @@ def get_by_initials(db: Session, initials: str) -> User | None:
     return db.scalar(select(User).where(User.initials == initials))
 
 
+def lock_user(db: Session, *where) -> User | None:
+    """The matching account, row-locked and re-read, so a change made by a parallel request is seen, not overwritten."""
+    return db.scalar(select(User).where(*where).with_for_update().execution_options(populate_existing=True))
+
+
 def create_user(
     db: Session, email: str, id_number: str, full_name: str, password: str, role: Role, approved: bool = True,
     initials: str | None = None,
@@ -106,7 +113,7 @@ def create_user(
     except IntegrityError:
         # A parallel sign-up took the same email, ID number or initials after the checks above.
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email, ID number or initials already registered, try again")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email, ID number or initials already registered, try again") from None
     db.refresh(user)
     return user
 
@@ -121,17 +128,16 @@ def register(db: Session, data: UserCreate, ip: str) -> User:
     if data.initials:
         clash |= User.initials == data.initials
     rows = db.scalars(select(User).where(clash).with_for_update().execution_options(populate_existing=True)).all()
-    existing = [u for u in rows if u.id_number == data.id_number or u.email == email]
-    # Taken: an account, or a sign-up still waiting for this same email's code. Only that inbox's owner can finish it,
-    # and replacing it would give someone guessing its code a fresh set of tries.
-    if any(u.approved or (u.email == email and now < u.request_expires_at) for u in existing):
+    # Taken: an account (an approved initials holder is refused by create_user), or a waiting sign-up still held.
+    if any(u.approved for u in rows if u.id_number == data.id_number or u.email == email) or not all(
+        u.approved or _replaceable(u, email, data.password, now) for u in rows
+    ):
         # One message for every clash, so sign-up can't be used to find out which IDs or emails have accounts.
         raise HTTPException(status.HTTP_409_CONFLICT, REGISTER_TAKEN)
     if retry := _limit_code_emails(email, ip):  # nothing changed yet: the stale rows below go only with a sent code
         raise _too_many_codes(retry, "sign-ups")
-    # Every other unverified sign-up in the way (lapsed, or holding this ID or initials under another email) is
-    # replaced: it proves nothing yet, so it must not keep the real owner of an ID or initials out by re-registering.
-    # An approved holder of the initials is refused by create_user.
+    # Every other unverified sign-up in the way is replaced: it proves nothing yet, so once its hold is over it must
+    # not keep the real owner of an ID, email or initials out by re-registering.
     stale = [u for u in rows if not u.approved]
     for u in stale:
         db.delete(u)
@@ -148,6 +154,15 @@ def register(db: Session, data: UserCreate, ip: str) -> User:
     _send_code(db, user, now)
     db.refresh(user)
     return user
+
+
+def _replaceable(user: User, email: str, password: str, now: datetime) -> bool:
+    """Whether a new sign-up may replace this waiting (unapproved) one: once SIGNUP_HOLD is over, or at once by its own
+    password under another email (fixing a typo). Never at once for the same email: re-registering would give someone
+    guessing that inbox's code a fresh set of tries."""
+    if now >= user.created_at + SIGNUP_HOLD:
+        return True
+    return user.email != email and verify_password(password[:MAX_PASSWORD], user.password_hash)
 
 
 def ensure_admin(db: Session) -> User:
@@ -226,7 +241,7 @@ def _unverified(db: Session, id_number: str, password: str, ip: str) -> tuple[Us
     """The caller's own sign-up, row-locked, if it is still waiting for its email to be verified (so not approved)."""
     user = _authenticate(db, id_number, password, ip)
     # Locked: parallel guesses must each count, and a code sent meanwhile must be seen.
-    user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
+    user = lock_user(db, User.id == user.id)
     now = datetime.now(timezone.utc)
     if user is None:  # removed just now: it lapsed, or a new sign-up with this ID or initials replaced it
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This sign-up is no longer waiting for a code. Register again")
@@ -295,6 +310,8 @@ def change_password(db: Session, user: User, current: str, new: str, ip: str) ->
         # ensure_admin resets it to ADMIN_PASSWORD on every start, so a change here would silently undo itself.
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The coordinator's password is ADMIN_PASSWORD in .env")
     check_current_password(db, user, current, ip)
+    if new == current:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a new password, not your current one")
     user.password_hash = hash_password(new)
     user.reset_code_hash, user.reset_attempts = None, 0
     db.commit()
@@ -308,9 +325,7 @@ RESET_REFUSED = "Wrong or expired code. Ask for a new one"
 def request_password_reset(db: Session, id_number: str, ip: str) -> None:
     """Email a reset code to the account's address. Says nothing either way, so it can't reveal which IDs exist:
     the route runs it after its reply is sent, so the reply's timing can't either."""
-    user = db.scalar(
-        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
-    )
+    user = lock_user(db, User.id_number == id_number)
     if user is None or not user.approved or user.role == Role.coordinator:
         return
     now = datetime.now(timezone.utc)
@@ -337,9 +352,7 @@ def request_password_reset(db: Session, id_number: str, ip: str) -> None:
 def reset_password(db: Session, id_number: str, code: str, new: str, ip: str, device: str | None = None) -> None:
     """The emailed code sets a new password and ends every session. One message for every failure.
     device: the account this browser's device cookie names (security.device_account), if any."""
-    user = db.scalar(
-        select(User).where(User.id_number == id_number).with_for_update().execution_options(populate_existing=True)
-    )
+    user = lock_user(db, User.id_number == id_number)
     now = datetime.now(timezone.utc)
     if (
         user is None or user.reset_code_hash is None or user.reset_attempts >= MAX_WRONG_CODES
@@ -363,6 +376,9 @@ def reset_password(db: Session, id_number: str, code: str, new: str, ip: str, de
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_REFUSED)
     for key, _ in guesses:
         rate_limit.unhit(key)
+    if verify_password(new, user.password_hash):
+        db.rollback()  # the code stays valid, so they can pick another password with it
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a new password, not your current one")
     # The owner proved the code, so earlier wrong guesses no longer count against their next reset.
     user.password_hash, user.reset_code_hash, user.reset_attempts = hash_password(new), None, 0
     db.commit()

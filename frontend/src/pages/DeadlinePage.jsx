@@ -64,7 +64,7 @@ export default function DeadlinePage() {
   useEffect(() => {
     load();
     // Status and late days come from the server, so refresh them now and then.
-    const refresh = setInterval(load, 60000);
+    const refresh = setInterval(() => document.visibilityState === "visible" && load(), 60000);
     return () => clearInterval(refresh);
   }, [load]);
 

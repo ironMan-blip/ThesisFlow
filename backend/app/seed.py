@@ -24,7 +24,7 @@ from app import uploads
 from app.config import settings
 from app.database import SessionLocal
 from app.models import (
-    Budget, Expense, ExpenseCategory, ExpenseStatus, FacultyPaper, FacultyProfile, Meeting, MeetingTask,
+    Budget, Expense, ExpenseCategory, ExpenseStatus, ExtensionRequest, ExtensionState, FacultyPaper, FacultyProfile, Meeting, MeetingTask,
     MilestoneTemplate, NoveltyAlert, NoveltyRun, Phase, Proposal, ProposalVersion, RunStatus, Semester,
     SupervisionSettings, Thesis, ThesisStatus, TitleChange, User,
 )
@@ -312,7 +312,14 @@ def main():
             ))
 
         # Deadline extension (F15): Land Chain was given a week past the P1 deadline.
-        theses["Land Chain"][2].extended_due_at = due + timedelta(days=7)
+        land, land_members, land_gm = theses["Land Chain"]
+        land_gm.extended_due_at = due + timedelta(days=7)
+        db.add(ExtensionRequest(
+            thesis_id=land.id, semester_id=semester.id, phase=Phase.P1, requested_by_id=land_members[0].id, days=7,
+            reason="Our field survey of land offices was delayed by a strike, so the data chapter needs another week.",
+            state=ExtensionState.approved, supervisor_note="The delay was outside their control.",
+            decided_at=now, new_due_at=land_gm.extended_due_at,
+        ))
 
         try:
             db.commit()

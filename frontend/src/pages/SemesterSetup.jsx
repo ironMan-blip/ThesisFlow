@@ -161,6 +161,7 @@ export default function SemesterSetup({ action, onCreated, children }) {
                       type="button"
                       onClick={() => toggleStep(step)}
                       disabled={busy === `step-${step.key}`}
+                      aria-label={`${step.is_open ? "Close" : "Open"} ${step.label}`}
                       className={`btn btn-sm w-24 shrink-0 ${step.is_open ? "" : "btn-primary"}`}
                     >
                       {busy === `step-${step.key}`

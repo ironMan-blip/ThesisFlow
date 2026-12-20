@@ -22,9 +22,9 @@ function LimitForm({ id, current, placeholder, onSave, onClear, busy }) {
     <form onSubmit={(e) => { e.preventDefault(); onSave(Number(new FormData(e.currentTarget).get("limit"))); }} className="flex flex-wrap items-center gap-2">
       <input key={current ?? "none"} name="limit" type="number" required min={1} max={50} step={1} defaultValue={current ?? ""}
         placeholder={placeholder} aria-label={`Limit for ${id}`} className="input input-sm w-24" />
-      <button disabled={busy} className="btn btn-sm">Set</button>
+      <button disabled={busy} aria-label={`Set limit for ${id}`} className="btn btn-sm">Set</button>
       {/* null keeps an empty slot (visibility hidden, so not focusable) so every row's input lines up. */}
-      {onClear !== undefined && <button type="button" onClick={onClear ?? undefined} disabled={busy} className={`btn btn-ghost btn-sm ${onClear ? "" : "invisible"}`}>Use default</button>}
+      {onClear !== undefined && <button type="button" onClick={onClear ?? undefined} disabled={busy} aria-label={`Use default limit for ${id}`} className={`btn btn-ghost btn-sm ${onClear ? "" : "invisible"}`}>Use default</button>}
     </form>
   );
 }

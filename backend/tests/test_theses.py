@@ -385,6 +385,26 @@ def test_last_semesters_p1_groups_and_new_ones_each_get_their_own_deadline(clien
     assert upload(client, fresh).status_code == 201
 
 
+def test_a_group_with_no_deadline_set_gets_the_next_semesters(client, db, semester):
+    # The coordinator rolls over without ever setting P2's deadline: the P2 group had nothing due, so it must not stay
+    # tied to that semester's empty P2 slot, or the next semester's P2 deadline would never reach it.
+    coord = auth(client, db, "c@x.com", Role.coordinator)
+    s = student(client, db, "s@x.com")
+    upload(client, s)
+    assert roll(client, coord).status_code == 201  # P1 -> P2; the new semester's P2 is never set
+    assert me(client, s)["phase"] == "P2"
+    assert roll(client, coord).status_code == 201
+    third = current_semester_id(db)
+
+    due = (datetime.now(timezone.utc) + timedelta(days=120)).astimezone(DHAKA).strftime("%Y-%m-%dT%H:%M")
+    res = client.put("/api/milestones/P2", headers=coord, json={
+        "due_local": due, "grace_days": 2, "penalty_per_day": 5, "semester_id": third})
+    assert res.status_code == 200
+    p2 = client.get("/api/milestones", headers=s).json()["milestones"][1]
+    assert (p2["mine"], p2["due_date"]) == (True, due[:10])
+    assert upload(client, s, content=PDF + b"p2").status_code == 201
+
+
 def p3_student(client, db, email):
     """A P3 student and their supervisor, who decides deferrals (panel members later)."""
     s, sup = supervised_student(client, db, email)

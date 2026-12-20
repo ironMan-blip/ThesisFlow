@@ -185,7 +185,7 @@ export default function ThesesPage() {
                           <VersionInfo v={v} />
                           <div className="flex flex-wrap items-center gap-2">
                             <ReviewBadge v={v} />
-                            <button onClick={() => get(v)} className="btn btn-sm">Download</button>
+                            <button onClick={() => get(v)} aria-label={`Download ${t.code ?? "proposal"} v${v.version_no}`} className="btn btn-sm">Download</button>
                           </div>
                         </li>
                       ))}

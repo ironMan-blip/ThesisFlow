@@ -271,7 +271,8 @@ def _save_receipt(file: UploadFile) -> Stored:
         path.unlink(missing_ok=True)
         raise
     name = Path((file.filename or "").replace("\\", "/")).name[:255]
-    return Stored(stored, content_type, name if name.strip(". ") else f"receipt{ext}")
+    # A leading dot (".pdf") would save as a hidden file.
+    return Stored(stored, content_type, name if name.strip(". ") and not name.startswith(".") else f"receipt{ext}")
 
 
 def _drop_file(name: str | None) -> None:

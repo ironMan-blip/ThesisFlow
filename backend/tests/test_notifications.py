@@ -100,12 +100,12 @@ def test_read_marks_only_your_own(client, db):
     upload(client, h)
     first, second = _inbox(client, sup)["items"]
     # Someone else's id changes nothing.
-    assert client.post(f"/api/notifications/{first['id']}/read", headers=h).status_code == 204
+    assert client.post(f"/api/notifications/{first['id']}/read", headers=h).status_code == 200
     assert _inbox(client, sup)["unread"] == 2
-    client.post(f"/api/notifications/{first['id']}/read", headers=sup)
-    assert [(n["id"], n["read"]) for n in _inbox(client, sup)["items"]] == [(first["id"], True), (second["id"], False)]
-    client.post("/api/notifications/read", headers=sup)
-    assert _inbox(client, sup)["unread"] == 0
+    # Each read answers with the fresh inbox.
+    after = client.post(f"/api/notifications/{first['id']}/read", headers=sup).json()
+    assert [(n["id"], n["read"]) for n in after["items"]] == [(first["id"], True), (second["id"], False)]
+    assert client.post("/api/notifications/read", headers=sup).json()["unread"] == 0
 
 
 def test_reminders_go_out_once_3_days_then_1_day_before(client, db):
@@ -157,7 +157,7 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     assert client.put("/api/notifications/settings", headers=sup, json={"email_notifications": False}).json()["email_notifications"] is False
     upload(client, h)  # the supervisor's alert gets no email
     v = client.get("/api/proposals/mine", headers=h).json()["versions"][0]
-    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Read http://evil.example or bad.example/login in Section 3.2"})
+    client.post(f"/api/proposals/versions/{v['id']}/threads", headers=sup, json={"section": "general", "body": "Read http://evil.example or bad.example/login or evil。example or 10.0.0.1/login in Section 3.2"})
     sup_id, student_id = me(client, sup)["id"], me(client, h)["id"]
     rows = db.scalars(select(EmailOutbox)).all()
     owners = {o.notification.user_id for o in rows}
@@ -187,7 +187,7 @@ def test_emails_follow_the_setting_and_are_sent_once(client, db, monkeypatch):
     assert ("s@x.com", "New comment on General (v1)") in [(to(m), m["Subject"]) for m in sent]
     # Emails carry the alert's details, but from ThesisFlow's sender a link a user wrote is removed.
     texts = [m.get_body(("plain",)).get_content() for m in sent]
-    assert any("Read [link removed, see ThesisFlow] or [link removed, see ThesisFlow] in Section 3.2" in t for t in texts)
+    assert any("Read [link removed, see ThesisFlow] or [link removed, see ThesisFlow] or [link removed, see ThesisFlow] or [link removed, see ThesisFlow] in Section 3.2" in t for t in texts)
     assert not any("evil.example" in m.as_string() or "bad.example" in m.as_string() for m in sent)
 
 

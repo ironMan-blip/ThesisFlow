@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
-from app.controllers import novelty_controller, account_controller, auth_controller, expense_controller, group_controller, meeting_controller, milestone_controller, notification_controller, proposal_controller, recommendation_controller, review_controller, semester_controller, supervision_controller, thesis_controller
+from app.controllers import novelty_controller, account_controller, auth_controller, expense_controller, extension_controller, group_controller, meeting_controller, milestone_controller, notification_controller, proposal_controller, recommendation_controller, review_controller, rubric_controller, semester_controller, supervision_controller, thesis_controller, work_log_controller
 from app import virus_scan
 from app.config import settings
 from app.database import SessionLocal, get_db
@@ -229,6 +229,9 @@ app.include_router(novelty_controller.router)
 app.include_router(recommendation_controller.router)
 app.include_router(semester_controller.router)
 app.include_router(notification_controller.router)
+app.include_router(work_log_controller.router)
+app.include_router(rubric_controller.router)
+app.include_router(extension_controller.router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -21,9 +21,21 @@ export const TOOLS = {
     to: "/deadlines", title: "Deadlines", text: "P1, P2 and P3 due dates, grace time and countdowns.",
     icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   },
+  extensions: {
+    to: "/extensions", title: "Deadline extensions", text: "Ask for more time on a phase deadline; the group's supervisor decides.",
+    icon: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6M19 5l1.5 1.5" /></>,
+  },
   meetings: {
     to: "/meetings", title: "Meetings", text: "Meeting notes, who came and the tasks agreed in each meeting.",
     icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+  },
+  work_log: {
+    to: "/work-log", title: "Work log", text: "Weekly hours and what each member worked on. Flags members who go quiet.",
+    icon: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
+  },
+  rubrics: {
+    to: "/rubrics", title: "Marking rubrics", text: "What P1, P2 and P3 are marked on, and the weight of each criterion.",
+    icon: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4h6v3H9zM9 13l2 2 4-4" /></>,
   },
   suggestions: {
     to: "/suggestions", title: "Find a supervisor", text: "Describe a topic and see supervisors with room whose research is closest.",
@@ -75,7 +87,7 @@ export const TOOLS = {
 // How the sidebar and dashboard group the tools a user has. "account" sits in the sidebar footer instead;
 // a tool listed in no section shows under "More", so a new tool never goes missing.
 const SECTIONS = [
-  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "meetings", "expenses"]],
+  ["Thesis", ["thesis", "theses", "proposal", "review", "deadlines", "extensions", "meetings", "work_log", "rubrics", "expenses"]],
   ["Team and research", ["teammates", "suggestions", "research_profile", "novelty"]],
   ["Administration", ["accounts", "deletion_requests", "restart_requests", "allocation", "expense_budget"]],
 ];

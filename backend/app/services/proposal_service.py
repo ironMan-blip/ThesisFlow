@@ -13,7 +13,7 @@ from app.models.milestone import Phase
 from app.models.proposal import Proposal, ProposalVersion
 from app.models.thesis import TITLE_CHANGE_WINDOW, Thesis, ThesisStatus, TitleChange
 from app.models.user import Role, User
-from app.schemas.proposal import MAX_ABSTRACT_CHARS, ProposalOut, TitleChangeOut
+from app.schemas.proposal import MAX_ABSTRACT_CHARS, MAX_TITLE_CHARS, ProposalOut, TitleChangeOut
 from app.services import notification_service, progress_service, semester_service, thesis_service
 from app.text import plain
 
@@ -35,7 +35,9 @@ def _upload_block(
         return "Form a thesis group first: choose a supervisor on the Thesis page", s
     if user.phase is None:  # the group's phase; none once the thesis is completed
         return "Your thesis is complete", s
-    if not semester_service.is_phase_open(db, user.phase):
+    extended = s.group_milestone is not None and s.group_milestone.extended_due_at is not None
+    # An approved extension (F15) is this group's own deadline: it may upload until it ends, phase closed or not.
+    if not extended and not semester_service.is_phase_open(db, user.phase):
         return f"{user.phase.value} is currently closed by the coordinator", s
     if thesis.status == ThesisStatus.pending:
         return "Your supervisor has not accepted your thesis group yet", s
@@ -77,8 +79,8 @@ def get_mine(db: Session, user: User) -> ProposalOut:
 def _clean(title: str, abstract: str) -> tuple[str, str]:
     # Browsers send form uploads with CRLF but JSON (title change) with LF; one form, so the exact-match check holds.
     title, abstract = (plain(s.replace("\r\n", "\n").replace("\r", "\n")).strip() for s in (title, abstract))
-    if not title or len(title) > 255:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Title must be 1 to 255 characters")
+    if not title or len(title) > MAX_TITLE_CHARS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Title must be 1 to {MAX_TITLE_CHARS} characters")
     if not abstract or len(abstract) > MAX_ABSTRACT_CHARS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Abstract must be 1 to {MAX_ABSTRACT_CHARS} characters")
     return title, abstract
@@ -213,7 +215,9 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
             db.add(proposal)
             db.flush()
         gm = progress_service.group_milestone(db, user, create=True)
-        last = db.scalar(select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == proposal.id))
+        version_no = 1 + (db.scalar(
+            select(func.max(ProposalVersion.version_no)).where(ProposalVersion.proposal_id == proposal.id)
+        ) or 0)
         # Some browsers send the full Windows path ("C:\Users\me\p.pdf"): keep only its last part, like expense receipts.
         name = Path((file.filename or "").replace("\\", "/")).name[:255]
         # Every upload is a new version (SRS F11), even an identical file. Counted again under the thesis lock,
@@ -221,28 +225,31 @@ def upload_version(db: Session, user: User, title: str, abstract: str, file: Upl
         _check_version_cap(db, user)
         db.add(ProposalVersion(
             proposal_id=proposal.id,
-            version_no=(last or 0) + 1,
+            version_no=version_no,
             phase=user.phase,
             title=title,
             abstract=abstract,
             # Fall back to a plain name for "..", a non-.pdf name, or hidden characters: a right-to-left override
             # makes "x‮fdp.exe" show as "xexe.pdf" but download as an .exe.
-            original_filename=name if _visible(name, "") and name.lower().endswith(".pdf") else "proposal.pdf",
+            # A leading dot (".pdf") would save as a hidden file.
+            original_filename=(
+                name if _visible(name, "") and name.lower().endswith(".pdf") and not name.startswith(".") else "proposal.pdf"
+            ),
             stored_filename=stored,
             size_bytes=size,
             uploaded_by_id=user.id,
         ))
         progress_service.sync_deliverable(db, gm, user)
         notification_service.notify(
-            db, notification_service.thesis_people(thesis, user), f"New proposal version v{(last or 0) + 1}",
-            f"{user.full_name} uploaded version {(last or 0) + 1} for {user.phase.value}: {title}", "/review",
+            db, notification_service.thesis_people(thesis, user), f"New proposal version v{version_no}",
+            f"{user.full_name} uploaded version {version_no} for {user.phase.value}: {title}", "/review",
         )
         db.commit()
     except BaseException as exc:
         db.rollback()
         keep_new_file = False
         if isinstance(exc, IntegrityError):
-            raise HTTPException(status.HTTP_409_CONFLICT, "Another upload happened at the same time, try again")
+            raise HTTPException(status.HTTP_409_CONFLICT, "Another upload happened at the same time, try again") from None
         raise
     finally:
         if not keep_new_file:

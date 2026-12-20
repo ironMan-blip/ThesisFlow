@@ -292,6 +292,8 @@ def test_coordinator_sets_the_p1_registration_window(client, db):
     assert (res.status_code, res.json()["detail"]) == (422, "Pick the semester this registration is for")
     res = send(coord, now + timedelta(days=3), now + timedelta(days=1))
     assert (res.status_code, res.json()["detail"]) == (422, "P1 registration must close after it opens")
+    res = send(coord, now - timedelta(days=3), now - timedelta(days=1))
+    assert (res.status_code, res.json()["detail"]) == (422, "P1 registration must close in the future")
     assert put(client, coord, "P1", now + timedelta(days=10)).status_code == 200
     res = send(coord, now + timedelta(days=1), now + timedelta(days=11))
     assert (res.status_code, res.json()["detail"]) == (422, "P1 registration must close before P1 is due")

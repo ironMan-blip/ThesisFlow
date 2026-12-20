@@ -5,19 +5,7 @@ import { Icon, ICONS } from "../components/ui";
 import { when } from "../format";
 import { sectionsFor, TOOLS } from "../tools";
 
-function ToolCard({ to, icon, title, children }) {
-  return (
-    <Link to={to} className="card group flex flex-row items-start gap-3.5 bg-base-100 p-4 shadow-xs ring-1 ring-base-300 transition hover:shadow-sm hover:ring-zinc-300 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-zinc-100 text-zinc-600 transition-colors group-hover:bg-teal-50 group-hover:text-teal-700">
-        <Icon className="size-[18px]">{icon}</Icon>
-      </span>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
-        <p className="mt-0.5 text-sm text-zinc-500">{children}</p>
-      </div>
-    </Link>
-  );
-}
+const PANEL = "card bg-base-100 ring-1 ring-base-300";
 
 // What matters now: the nearest deadline.
 function UpNext({ user }) {
@@ -31,19 +19,30 @@ function UpNext({ user }) {
   }, [hasDeadlines]);
 
   if (!hasDeadlines || timeline === null || timeline?.next_deadline === null) return null;
-  if (timeline === undefined) return <div className="h-[104px] animate-pulse rounded-box bg-zinc-200/60" aria-hidden="true" />;
+  if (timeline === undefined) return <div className="h-40 flex-[2] animate-pulse rounded-box bg-zinc-200/60" aria-hidden="true" />;
   const { next_deadline: next, next_deadline_left: left } = timeline;
   return (
-    <Link to="/deadlines" className="card group flex flex-row flex-wrap items-center gap-x-6 gap-y-3 overflow-hidden bg-teal-800 p-6 text-white shadow-sm transition hover:bg-teal-900 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:outline-none">
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-teal-50 ring-1 ring-white/15"><Icon>{TOOLS.deadlines.icon}</Icon></span>
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="text-sm text-teal-100/80">{next.mine ? "Your next deadline" : "Next deadline"}</p>
-        <p className="mt-0.5 text-lg font-semibold">{next.phase} {next.countdown_event} {when(next.countdown_to)}</p>
+    <Link to="/deadlines" className="card group relative flex-[2] overflow-hidden bg-gradient-to-br from-teal-700 to-teal-900 p-6 text-white shadow-sm shadow-teal-900/10 ring-1 ring-teal-900/20 transition hover:shadow-md hover:shadow-teal-900/15 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:outline-none sm:p-7">
+      {/* Soft light in the corner so the panel isn't a flat slab. */}
+      <span className="pointer-events-none absolute -right-16 -top-24 size-64 rounded-full bg-teal-400/20 blur-3xl" aria-hidden="true" />
+      <div className="relative flex items-center gap-2 text-sm text-teal-100/85">
+        <Icon className="size-4">{TOOLS.deadlines.icon}</Icon>
+        {next.mine ? "Your next deadline" : "Next deadline"}
       </div>
-      <p className="flex items-baseline gap-1.5">
-        <span className="text-4xl font-semibold tabular-nums tracking-tight">{left.count}</span>
-        <span className="text-sm text-teal-100/80">{left.unit} left</span>
-      </p>
+      <div className="relative mt-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0">
+          <p className="text-xl font-semibold sm:text-2xl">{next.phase} {next.countdown_event}</p>
+          <p className="mt-1 text-sm text-teal-100/85">{when(next.countdown_to)} · Dhaka time</p>
+        </div>
+        <p className="flex items-baseline gap-2">
+          <span className="text-5xl font-semibold tabular-nums tracking-tight">{left.count}</span>
+          <span className="text-sm text-teal-100/85">{left.unit} left</span>
+        </p>
+      </div>
+      <span className="relative mt-6 inline-flex items-center gap-1 text-sm font-medium text-white/90">
+        See all deadlines
+        <Icon className="size-4 transition-transform group-hover:translate-x-0.5">{ICONS.arrow}</Icon>
+      </span>
     </Link>
   );
 }
@@ -51,25 +50,31 @@ function UpNext({ user }) {
 // Requests and reviews other people are waiting on; counts come from the notifications inbox.
 function WaitingForYou({ inbox }) {
   const waiting = Object.entries(inbox?.waiting ?? {}).filter(([tool, n]) => n > 0 && TOOLS[tool]);
-  if (!waiting.length) return null;
   return (
-    <section aria-labelledby="waiting-title" className="card overflow-hidden bg-base-100 shadow-xs ring-1 ring-base-300">
-      <h2 id="waiting-title" className="flex items-center gap-2 border-b border-base-300 bg-amber-50/60 px-5 py-3 text-sm font-semibold text-amber-900">
-        <span className="size-2 rounded-full bg-amber-500 motion-safe:animate-pulse" aria-hidden="true" />
+    <section aria-labelledby="waiting-title" className={`${PANEL} flex-1 overflow-hidden`}>
+      <h2 id="waiting-title" className="flex items-center gap-2 px-5 pt-5 pb-3 text-sm font-semibold text-zinc-900">
+        {waiting.length > 0 && <span className="size-2 rounded-full bg-amber-500 motion-safe:animate-pulse" aria-hidden="true" />}
         Waiting for you
       </h2>
-      <ul className="divide-y divide-base-300">
-        {waiting.map(([tool, n]) => (
-          <li key={tool}>
-            <Link to={TOOLS[tool].to} className="group flex items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none">
-              <Icon className="size-[18px] text-zinc-400">{TOOLS[tool].icon}</Icon>
-              <span className="flex-1 font-medium text-zinc-900">{TOOLS[tool].title}</span>
-              <span className="badge badge-sm badge-soft badge-warning tabular-nums">{n > 99 ? "99+" : n} waiting</span>
-              <Icon className="size-4 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-zinc-500">{ICONS.chevron}</Icon>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {waiting.length ? (
+        <ul className="px-2 pb-2">
+          {waiting.map(([tool, n]) => (
+            <li key={tool}>
+              <Link to={TOOLS[tool].to} className="group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-teal-600/40 focus-visible:outline-none">
+                <Icon className="size-[18px] text-zinc-400">{TOOLS[tool].icon}</Icon>
+                <span className="flex-1 truncate font-medium text-zinc-800">{TOOLS[tool].title}</span>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-800">{n > 99 ? "99+" : n}<span className="sr-only"> waiting</span></span>
+                <Icon className="size-4 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-zinc-500">{ICONS.chevron}</Icon>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="flex items-start gap-3 px-5 pb-5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-600/10"><Icon className="size-[18px]">{ICONS.check}</Icon></span>
+          <p className="text-sm text-zinc-500">You're all caught up. Requests and reviews that need you will show here.</p>
+        </div>
+      )}
     </section>
   );
 }
@@ -82,27 +87,47 @@ const greeting = () => {
 export default function HomePage() {
   const { user, inbox } = useOutletContext();
   return (
-    <div className="space-y-8">
-      <div>
-        <p className="text-sm text-zinc-500">
-          {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold text-zinc-900 sm:text-[1.75rem] sm:leading-9">{greeting()}, {user.first_name}</h1>
-        <p className="mt-1.5 text-[15px] text-zinc-500 first-letter:uppercase">{user.role} dashboard</p>
+    <div className="space-y-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-base-300 pb-6">
+        <div>
+          <p className="text-sm text-zinc-500">
+            {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-900 sm:text-[1.75rem] sm:leading-9">{greeting()}, {user.first_name}</h1>
+        </div>
+        <span className="inline-block rounded-full bg-base-100 px-3 py-1 text-xs font-medium text-zinc-600 ring-1 ring-base-300 first-letter:uppercase">{user.role} workspace</span>
       </div>
 
-      <UpNext user={user} />
-      <WaitingForYou inbox={inbox} />
+      <div className="flex flex-col gap-4 lg:flex-row">
+        <UpNext user={user} />
+        <WaitingForYou inbox={inbox} />
+      </div>
 
+      {/* Every tool, grouped the same way as the sidebar, as a grid of shortcuts. */}
       {sectionsFor(user.tools).map(([label, keys]) => (
         <section key={label} aria-labelledby={`section-${label}`}>
-          <h2 id={`section-${label}`} className="mb-3 text-sm font-medium text-zinc-500">{label}</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <h2 id={`section-${label}`} className="text-sm font-semibold text-zinc-900">{label}</h2>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {keys.map((key) => {
               const t = TOOLS[key];
-              return <ToolCard key={key} to={t.to} title={t.title} icon={t.icon}>{t.text}</ToolCard>;
+              return (
+                <li key={key} className="flex">
+                  <Link to={t.to} className="group flex w-full items-start gap-3.5 rounded-box bg-base-100 p-4 ring-1 ring-base-300 transition hover:shadow-sm hover:ring-teal-700/30 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-700/10">
+                      <Icon className="size-[18px]">{t.icon}</Icon>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1 text-sm font-medium text-zinc-900">
+                        {t.title}
+                        <Icon className="size-3.5 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-teal-700">{ICONS.chevron}</Icon>
+                      </span>
+                      <span className="mt-1 block text-[13px] leading-snug text-zinc-500">{t.text}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
             })}
-          </div>
+          </ul>
         </section>
       ))}
     </div>

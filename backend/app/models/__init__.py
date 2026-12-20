@@ -10,7 +10,10 @@ from app.models.thesis import Thesis, ThesisStatus, TitleChange
 from app.models.user import Role, User
 from app.models.expense import Budget, Expense, ExpenseCategory, ExpenseStatus
 from app.models.group import Group, GroupMember, Invitation, InvitationStatus, StudentProfile
+from app.models.work_log import WorkLog
+from app.models.rubric import Rubric, RubricCriterion
+from app.models.extension import ExtensionRequest, ExtensionState
 
 __all__ = [
-    "Deliverable", "EmailOutbox", "FacultyPaper", "FacultyProfile", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Notification", "NoveltyAlert", "NoveltyRun", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "RunStatus", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User",
+    "Deliverable", "EmailOutbox", "ExtensionRequest", "ExtensionState", "FacultyPaper", "FacultyProfile", "FeedbackComment", "FeedbackThread", "GroupMilestone", "Meeting", "MeetingTask", "MilestoneTemplate", "Notification", "NoveltyAlert", "NoveltyRun", "Phase", "Proposal", "ProposalSection", "ProposalVersion", "ReviewStatus", "Role", "Rubric", "RubricCriterion", "RunStatus", "Semester", "Thesis", "ThesisStatus", "TitleChange", "User", "WorkLog",
 ]

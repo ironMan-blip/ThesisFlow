@@ -25,7 +25,7 @@ from app.models.thesis import Thesis, ThesisStatus
 from app.models.user import Role, User
 from app.schemas.milestone import DHAKA
 from app.schemas.notification import NotificationsOut
-from app.services import expense_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
+from app.services import expense_service, extension_service, group_service, novelty_service, progress_service, proposal_service, thesis_service
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,11 @@ EMAIL_BATCH = 50
 on_queued: Callable[[], None] | None = None
 # A web address in text users wrote: alert emails show a note in its place (see send_emails). Bare domains too
 # ("evil.com/login"), as mail apps turn those into links. Also catches file names like "main.tex": the bell keeps them.
-_LINK = re.compile(r"(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+[^\W\d_]{2,}\b(?:[/?#:]\S*)?", re.IGNORECASE)
+# Dots include the full-width and ideographic ones ("evil。com"), which browsers read as "."; bare IPv4 addresses too.
+_LINK = re.compile(
+    r"(?:https?://|www[.。．｡])\S+|\b(?:[\w-]+[.。．｡])+[^\W\d_]{2,}\b(?:[/?#:]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}\b(?:[/?#:]\S*)?",
+    re.IGNORECASE,
+)
 
 
 def _now() -> datetime:
@@ -52,7 +56,14 @@ def dhaka(at: datetime) -> str:
 def notify(db: Session, users, title: str, body: str, link: str | None = None, dedupe_key: str | None = None) -> None:
     """Queue an alert for each user (None and repeats skipped), plus an email for those who keep emails on.
     With dedupe_key, a user who already got that key gets nothing. The caller commits."""
-    for user in {u.id: u for u in users if u is not None}.values():
+    targets = {u.id: u for u in users if u is not None}
+    if dedupe_key is not None and targets:
+        # Reminders re-run every minute: skip those already sent in one query, not a failed insert per user.
+        for got in db.scalars(select(Notification.user_id).where(
+            Notification.dedupe_key == dedupe_key, Notification.user_id.in_(targets)
+        )):
+            del targets[got]
+    for user in targets.values():
         n = Notification(user_id=user.id, title=title[:200], body=body, link=link, dedupe_key=dedupe_key)
         if user.email_notifications:
             n.email = EmailOutbox()
@@ -336,6 +347,7 @@ def waiting(db: Session, user: User) -> dict[str, int]:
             "theses": thesis_service.count_requests(db, user) + proposal_service.count_title_changes(db, user),
             "expenses": expense_service.count_pending(db, user),
             "novelty": novelty_service.count_unread(db, user),
+            "extensions": extension_service.count_waiting(db, user),
         }
     elif user.role == Role.student:
         counts = {"thesis": group_service.count_invitations(db, user), "novelty": novelty_service.count_unread(db, user)}

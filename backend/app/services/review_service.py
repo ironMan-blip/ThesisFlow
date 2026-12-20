@@ -104,7 +104,11 @@ def review(db: Session, user: User, version_id: int, decision: ReviewStatus, not
 
 def _limit_comments(user: User) -> None:
     # Each comment emails everyone on the thesis, so a flood would use up the mail quota the sign-up codes need.
-    if retry := rate_limit.hit(("comment", str(user.id)), rate_limit.COMMENTS_PER_USER):
+    minute, day = ("comment", str(user.id)), ("comment-day", str(user.id))
+    retry = rate_limit.hit(minute, rate_limit.COMMENTS_PER_USER)
+    if not retry and (retry := rate_limit.hit(day, rate_limit.COMMENTS_PER_USER_DAY, rate_limit.DAY_SECONDS)):
+        rate_limit.unhit(minute)  # refused, so it doesn't count toward the minute either
+    if retry:
         raise rate_limit.too_many(retry)
 
 
@@ -147,5 +151,7 @@ def reply(db: Session, user: User, thread_id: int, body: str) -> None:
 
 def resolve(db: Session, user: User, thread_id: int) -> None:
     thread, _ = _thread(db, user, thread_id)
+    if thread.resolved:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This comment is already resolved")
     thread.resolved = True
     db.commit()

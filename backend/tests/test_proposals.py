@@ -351,7 +351,7 @@ def test_only_real_pdfs_without_active_content_are_stored(client, db, tmp_path):
     assert len(client.get("/api/proposals/mine", headers=h).json()["versions"]) == 1
     assert len(list((tmp_path / "proposals").iterdir())) == 1  # refused files are not kept
     # A name that hides its real extension, or isn't a .pdf, is stored under a plain one.
-    for name in ("x‮fdp.exe", "notes.exe", ".."):
+    for name in ("x‮fdp.exe", "notes.exe", "..", ".pdf"):
         assert upload(client, h, name=name).json()["versions"][0]["original_filename"] == "proposal.pdf"
 
 
